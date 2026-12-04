@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/logo.png" width="160" alt="DoubleTake logo"></p>
 
-# DoubleTake Field Station
+# DoubleTake
 
 **Two verified copies of every photo, before you leave the field.**
 
