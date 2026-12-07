@@ -37,21 +37,22 @@ class TurnRecordTests(unittest.TestCase):
 
     def test_four_taps_and_it_is_back(self):
         self.assertEqual(editor.turn_of(self.data, 7), 0)
-        self.assertEqual([editor.turn_once(self.data, 7) for _ in range(4)], [90, 180, 270, 0])
+        self.assertEqual([editor.turn_once(self.data, 7) for _ in range(4)], [270, 180, 90, 0])  # counter-clockwise
         self.assertEqual(editor.turns(self.data), {})
 
     def test_turns_are_kept_apart_from_the_edits(self):
         editor.save(self.data, 3, {"exposure": 0.5, "crop": [0.1, 0.2, 0.5, 0.6]})
         editor.turn_once(self.data, 3)
         editor.turn_once(self.data, 5)
-        self.assertEqual(editor.turns(self.data), {3: 90, 5: 90})
-        self.assertEqual(editor.load(self.data, 3)["crop"], [0.4, 0.1, 0.8, 0.5])
+        self.assertEqual(editor.turns(self.data), {3: 270, 5: 270})
+        self.assertEqual(editor.load(self.data, 3)["crop"], editor.turn_box([0.1, 0.2, 0.5, 0.6], 3))
+        self.assertEqual(editor.load(self.data, 3)["crop"], [0.2, 0.5, 0.6, 0.9])
         self.assertEqual(editor.load(self.data, 3)["exposure"], 0.5)
         self.assertFalse(editor.is_edited(editor.load(self.data, 5)))  # turned only: not "edited"
         editor.save(self.data, 3, editor.neutral())  # Reset in the editor
-        self.assertEqual(editor.turn_of(self.data, 3), 90)  # the turn stays
+        self.assertEqual(editor.turn_of(self.data, 3), 270)  # the turn stays
         editor.forget(self.data, 3)  # the photo deleted with its shoot
-        self.assertEqual(editor.turns(self.data), {5: 90})
+        self.assertEqual(editor.turns(self.data), {5: 270})
 
     def test_a_damaged_record_is_no_turn(self):
         (self.data / "turns.json").write_text("{not json")

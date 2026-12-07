@@ -294,7 +294,7 @@ def known_networks() -> list[dict]:
         name, uuid, kind, device = row[0], row[1], row[2], row[3]
         if kind not in ("802-11-wireless", "802-3-ethernet"):
             continue
-        code, detail, _ = network._run(["-t", "-f", "connection.zone,802-11-wireless-security.key-mgmt",
+        code, detail, _ = network._run(["-t", "-f", "connection.zone,802-11-wireless-security.key-mgmt,connection.timestamp",
                                         "connection", "show", "uuid", uuid], timeout=10)
         fields = dict(line.split(":", 1) for line in detail.splitlines() if ":" in line) if code == 0 else {}
         found.append({
@@ -302,8 +302,73 @@ def known_networks() -> list[dict]:
             "kind": "cable" if kind == "802-3-ethernet" else "wifi",
             "zone": fields.get("connection.zone", "").strip(),
             "secured": bool(fields.get("802-11-wireless-security.key-mgmt", "").strip()) if kind != "802-3-ethernet" else True,
+            "last_used": _int(fields.get("connection.timestamp", "")),
         })
     return found
+
+
+def _int(text: str) -> int:
+    try:
+        return int(str(text).strip() or 0)
+    except ValueError:
+        return 0
+
+
+# ----- forgetting saved networks (1.1.3c) ------------------------------------------------
+#
+# Each saved Wi-Fi network is one of: Visiting (NAS closed, forgotten after NETWORK_DAYS without
+# connecting), Keep (NAS closed, kept), Trust for a week (NAS open, forgotten the same way, with
+# its trust), Trust always (NAS open, kept). Trust is cfg "nas_trusted", keeping "nas_kept".
+
+NETWORK_DAYS = 7
+
+
+def network_mode(net: dict, cfg: dict) -> str:
+    trusted = net["name"] in (cfg.get("nas_trusted") or [])
+    kept = net["name"] in (cfg.get("nas_kept") or [])
+    return ("always" if kept else "week") if trusted else ("keep" if kept else "visiting")
+
+
+def days_left(net: dict, cfg: dict, now: float | None = None) -> float | None:
+    """Days before a network is forgotten, or None when it is kept or in use now."""
+    if network_mode(net, cfg) in ("always", "keep") or net.get("device"):
+        return None
+    last = max(net.get("last_used") or 0, cfg.get("nas_rules_since") or 0)
+    return NETWORK_DAYS - ((now or time.time()) - last) / 86400
+
+
+def start_rules(cfg: dict) -> bool:
+    """The first time 1.1.3c runs: networks trusted until now are kept for good (Trust always),
+    and the others' days are counted from now, so nothing vanishes on the day of the update.
+    True when it changed cfg."""
+    if cfg.get("nas_rules_since"):
+        return False
+    cfg["nas_kept"] = sorted(set(cfg.get("nas_kept") or []) | set(cfg.get("nas_trusted") or []))
+    cfg["nas_rules_since"] = int(time.time())
+    return True
+
+
+def forget(uuid: str) -> bool:
+    """Delete a saved network, its password with it."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", str(uuid or "")):
+        return False
+    code, _, _ = network._run(["connection", "delete", "uuid", uuid], timeout=20)
+    return code == 0
+
+
+def forget_old(cfg: dict, nets: list[dict] | None = None, now: float | None = None) -> list[str]:
+    """Forget the Wi-Fi networks whose days have run out. Returns their names (also taken off
+    the trusted list)."""
+    gone = []
+    for net in nets if nets is not None else known_networks():
+        if net["kind"] != "wifi":
+            continue
+        left = days_left(net, cfg, now)
+        if left is not None and left <= 0 and forget(net["uuid"]):
+            gone.append(net["name"])
+    if gone:
+        cfg["nas_trusted"] = [n for n in cfg.get("nas_trusted") or [] if n not in gone]
+    return gone
 
 
 def wanted_zone(net: dict, cfg: dict) -> str:

@@ -22,9 +22,13 @@
   <button id="back" class="back" type="button" aria-label="Back" hidden>
     <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
   </button>
-  <!-- Rotate (viewer and editor): 90 degrees clockwise a tap, kept in DoubleTake's records only -->
+  <!-- Rotate (viewer and editor): 90 degrees counter-clockwise a tap, kept in DoubleTake's records only -->
   <button id="rotate" class="back rotate" type="button" aria-label="Rotate" title="Rotate" hidden>
-    <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+    <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M4 4v5h5"/></svg>
+  </button>
+  <!-- Email this photo (viewer only): beside Rotate, the two actions together -->
+  <button id="mail-photo" class="back mail-photo" type="button" aria-label="Email this photo" title="Email this photo" hidden>
+    <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg>
   </button>
   <svg id="bar-icon" class="bar-icon" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>
   <div id="bar-title" class="title">DoubleTake &#8226; Field Station</div>
@@ -171,9 +175,22 @@
         <span class="foot-icons"><span id="foot-ico1" class="foot-ico"><svg class="ico-m" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10.5" r="4"/><circle cx="12" cy="10.5" r=".6"/><path d="M14.5 13l2.5 4M7 18h.01"/></svg></span><span id="foot-ico2" class="foot-ico"><svg class="ico-m copy2-sd" viewBox="0 0 24 24"><path d="M8 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7zM9 3v4M12 3v4M15 3v4"/></svg><svg class="ico-m copy2-usb" viewBox="0 0 24 24" hidden><path d="M8 9h8v12H8zM9.5 3h5v6h-5zM11 5h.01M13 5h.01"/></svg><svg class="ico-m copy2-drive" viewBox="0 0 24 24" hidden><rect x="3" y="4" width="14" height="16" rx="2"/><circle cx="10" cy="11" r="3.5"/><circle cx="10" cy="11" r=".5"/><path d="M17 12h2.5a1.5 1.5 0 0 1 1.5 1.5V19M19.5 19h3"/></svg></span></span>
         <div><div class="label">Room for photos<span id="foot-warn" class="foot-warn"></span></div><div id="foot-room-val" class="foot-val"></div></div>
       </div>
+      <!-- Detailed (Settings, Display): each copy with its own free space, as before 1.1.2c -->
+      <div id="foot-detail" class="foot-detail" hidden>
+        <div class="foot-copy">
+          <span id="fd-ico1" class="foot-ico"><svg class="ico-m" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10.5" r="4"/><circle cx="12" cy="10.5" r=".6"/><path d="M14.5 13l2.5 4M7 18h.01"/></svg></span>
+          <div><div class="label">Copy 1<span id="fd-warn1" class="foot-warn"></span></div><div id="fd-val1" class="foot-val"></div></div>
+        </div>
+        <div class="foot-copy">
+          <span id="fd-ico2" class="foot-ico"><svg class="ico-m copy2-sd" viewBox="0 0 24 24"><path d="M8 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7zM9 3v4M12 3v4M15 3v4"/></svg><svg class="ico-m copy2-usb" viewBox="0 0 24 24" hidden><path d="M8 9h8v12H8zM9.5 3h5v6h-5zM11 5h.01M13 5h.01"/></svg><svg class="ico-m copy2-drive" viewBox="0 0 24 24" hidden><rect x="3" y="4" width="14" height="16" rx="2"/><circle cx="10" cy="11" r="3.5"/><circle cx="10" cy="11" r=".5"/><path d="M17 12h2.5a1.5 1.5 0 0 1 1.5 1.5V19M19.5 19h3"/></svg></span>
+          <div><div class="label">Copy 2<span id="fd-warn2" class="foot-warn"></span></div><div id="fd-val2" class="foot-val"></div></div>
+        </div>
+      </div>
       <div class="grow"></div>
       <div id="foot-problem" class="small muted"></div>
-      <div class="foot-version"><div class="label">Version</div><div id="foot-version" class="foot-val"></div></div>
+      <!-- The cloud copy (DoubleTake 2.0): grey until it is set up. The version is in About and
+           Tablet status (it was here up to 1.1.3c, and the FZ-M1's screen ran out of room). -->
+      <span id="foot-cloud" class="foot-ico foot-cloud" title="Cloud copy: coming in DoubleTake 2.0"><svg class="ico-m" viewBox="0 0 24 24"><path d="M7 18h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.4 9.1 4.5 4.5 0 0 0 7 18z"/></svg></span>
     </div>
     <button id="btn-settings" class="btn foot-btn" type="button">
       <svg class="ico-s" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>Settings
@@ -553,7 +570,17 @@
     <button id="ex-all" class="btn" type="button">Select all</button>
     <button id="ex-clear" class="btn" type="button" hidden>Clear</button>
     <button id="ex-usb" class="btn" type="button">Copy all to USB</button>
+    <button id="ex-mail" class="btn" type="button"><svg class="ico-s" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg><span id="ex-mail-t">Email all</span></button>
     <button id="ex-phone" class="btn primary" type="button">Send all to phone</button>
+  </div>
+  <!-- The outbox: an email waiting to go (offline), or one that would not go -->
+  <div id="ex-outbox" class="ex-sharing" hidden>
+    <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg>
+    <div id="ex-outbox-text" class="t"></div>
+    <div id="ex-outbox-sub" class="body"></div>
+    <div class="grow"></div>
+    <button id="ex-outbox-retry" class="btn" type="button">Send now</button>
+    <button id="ex-outbox-cancel" class="btn" type="button">Cancel</button>
   </div>
   <div id="ex-sharing" class="ex-sharing" hidden>
     <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
@@ -614,6 +641,76 @@
       <button id="xm-cancel" class="btn big-btn" type="button">Close</button>
       <button id="xm-all" class="btn big-btn" type="button">All edited (0)</button>
       <button id="xm-one" class="btn big-btn primary" type="button">This photo</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ EMAIL DIALOG -->
+<div id="mail-modal" class="veil" hidden>
+  <div class="card modal mail-modal">
+    <div class="mm-head">
+      <img id="mm-thumb" class="mm-thumb" alt="" hidden>
+      <div><div id="mm-title" class="h1"></div><div id="mm-sub" class="body"></div></div>
+    </div>
+    <div id="mm-setup" class="mm-setup" hidden>
+      <div class="body">Set up the email account first: your address and an app password, in Settings, Email.</div>
+      <button id="mm-setup-go" class="btn primary" type="button">Settings, Email</button>
+    </div>
+    <div id="mm-form">
+      <div class="mm-row"><div class="label mm-label">To</div><div id="mm-to" class="mm-to"></div>
+        <button id="mm-type" class="btn mm-type" type="button">+ Find or type</button></div>
+      <div id="mm-contacts-group" class="mm-group"><div id="mm-contacts-label" class="label">Contacts</div>
+        <div id="mm-contacts" class="mm-grid"></div></div>
+      <div id="mm-recent-group" class="mm-group"><div class="label">Recent</div>
+        <div id="mm-recent" class="mm-grid"></div></div>
+      <div class="mm-row"><div class="label mm-label">Size</div>
+        <div id="mm-size" class="seg small">
+          <button type="button" data-size="2048">2048 px</button>
+          <button type="button" data-size="1080">1080 px</button>
+        </div>
+        <div id="mm-est" class="body mm-est"></div>
+      </div>
+      <div id="mm-from" class="body muted"></div>
+    </div>
+    <div class="modal-actions">
+      <button id="mm-cancel" class="btn big-btn" type="button">Cancel</button>
+      <button id="mm-send" class="btn big-btn primary" type="button">Send</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================== CONTACT DIALOG -->
+<!-- A contact: its name and address, each with Change, and Delete. -->
+<div id="contact-modal" class="veil" hidden>
+  <div class="card modal contact-modal">
+    <div id="cm-title" class="h1"></div>
+    <div class="setrow">
+      <div class="what"><div class="t">Name</div><div id="cm-name" class="body"></div></div>
+      <button id="cm-name-edit" class="btn" type="button">Change</button>
+    </div>
+    <div class="setrow">
+      <div class="what"><div class="t">Email address</div><div id="cm-email" class="body mono"></div></div>
+      <button id="cm-email-edit" class="btn" type="button">Change</button>
+    </div>
+    <div class="modal-actions">
+      <button id="cm-delete" class="btn big-btn danger" type="button">Delete</button>
+      <span class="grow"></span>
+      <button id="cm-done" class="btn big-btn primary" type="button">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================================================== SAVED NETWORK DIALOG -->
+<!-- A saved Wi-Fi network: whether the NAS opens on it, and whether it is kept (1.1.3c). -->
+<div id="net-modal" class="veil" hidden>
+  <div class="card modal net-modal">
+    <div id="nm-title" class="h1"></div>
+    <div id="nm-sub" class="body muted nm-sub"></div>
+    <div id="nm-choices" class="nm-choices"></div>
+    <div class="modal-actions">
+      <button id="nm-forget" class="btn big-btn danger" type="button">Forget now</button>
+      <span class="grow"></span>
+      <button id="nm-done" class="btn big-btn primary" type="button">Done</button>
     </div>
   </div>
 </div>
@@ -697,6 +794,7 @@
       <button class="btn" type="button" data-sec="bluetooth"><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>Bluetooth</button>
       <button class="btn" type="button" data-sec="nas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>NAS</button>
       <button class="btn" type="button" data-sec="phone"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Send to phone</button>
+      <button class="btn" type="button" data-sec="email"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg>Email</button>
       <button class="btn" type="button" data-sec="rules"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Backup rules</button>
       <button class="btn" type="button" data-sec="device"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Device</button>
       <div class="grow"></div>
@@ -709,6 +807,13 @@
         <div class="seg" id="set-look">
           <button type="button" data-v="classic">Classic</button>
           <button type="button" data-v="cockpit">Cockpit</button>
+        </div>
+      </div>
+      <div class="setrow look-row">
+        <div class="what"><div class="t">Bottom bar</div><div class="body">Simple shows one number: the room left for photos on both copies. Detailed shows each copy with its own free space.</div></div>
+        <div class="seg" id="set-bar">
+          <button type="button" data-v="simple">Simple</button>
+          <button type="button" data-v="detailed">Detailed</button>
         </div>
       </div>
       <div class="setrow look-row">
@@ -988,6 +1093,66 @@
       </div>
     </div>
 
+    <div class="panel scroll" data-panel="email" hidden>
+      <!-- Three pages in one panel: the account (with lines to the other two), Contacts, and the
+           recent addresses. Contacts has its own page so this one stays short with many people. -->
+      <div id="mail-home">
+        <div class="card">
+          <div class="setrow">
+            <div class="what"><div class="t">Send from</div><div id="set-mail-from" class="body"></div></div>
+            <button id="set-mail-from-edit" class="btn" type="button">Change</button>
+          </div>
+          <div class="setrow">
+            <div class="what"><div class="t">App password</div><div id="set-mail-pw" class="body"></div></div>
+            <button id="set-mail-pw-edit" class="btn" type="button">Change</button>
+          </div>
+          <div class="setrow">
+            <div class="what"><div class="t">Check it</div><div id="set-mail-check" class="body"></div></div>
+            <button id="set-mail-test" class="btn" type="button">Send me a test</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="setrow">
+            <div class="what"><div class="t">Message</div><div id="set-mail-msg" class="body mail-msg"></div></div>
+            <button id="set-mail-msg-edit" class="btn" type="button">Change</button>
+          </div>
+          <div id="set-mail-to-contacts" class="setrow mail-link" role="button">
+            <div class="what"><div class="t">Contacts</div><div class="body">The people you send photos to. Add, change or delete them.</div></div>
+            <div id="set-mail-ncontacts" class="mail-count"></div><div class="mail-chev">&#8250;</div>
+          </div>
+          <div id="set-mail-to-recent" class="setrow mail-link" role="button">
+            <div class="what"><div class="t">Recent addresses</div><div class="body">The last 10 typed in that are not in Contacts.</div></div>
+            <div id="set-mail-nrecent" class="mail-count"></div><div class="mail-chev">&#8250;</div>
+          </div>
+        </div>
+        <div class="setrow plain">
+          <div class="body grow">Photos go out as the copies a phone gets (2048 or 1080 px, with your watermark when it is on), from your own email account. The account, its app password and your contacts are kept on this tablet only. An email made while the tablet is offline waits in Exports and goes once it is online.</div>
+        </div>
+      </div>
+
+      <div id="mail-contacts-page" hidden>
+        <div class="mail-head">
+          <button id="mail-contacts-back" class="btn" type="button">&#8249; Email</button>
+          <div class="mail-title">Contacts <span id="mail-contacts-n" class="muted"></span></div>
+          <button id="set-mail-add" class="btn primary" type="button">+ Add a contact</button>
+        </div>
+        <div id="mail-search" class="card mail-search" role="button">
+          <span class="mail-search-ico">&#8981;</span><span id="mail-search-text" class="mono"></span>
+          <button id="mail-search-clear" class="btn" type="button" hidden>Clear</button>
+        </div>
+        <div id="set-mail-contacts" class="card"></div>
+      </div>
+
+      <div id="mail-recent-page" hidden>
+        <div class="mail-head">
+          <button id="mail-recent-back" class="btn" type="button">&#8249; Email</button>
+          <div class="mail-title">Recent addresses <span id="mail-recent-n" class="muted"></span></div>
+          <button id="set-mail-clear" class="btn" type="button">Clear all</button>
+        </div>
+        <div id="set-mail-recent" class="card"></div>
+      </div>
+    </div>
+
     <div class="panel scroll" data-panel="rules" hidden>
       <div class="card">
         <div class="setrow">
@@ -1123,7 +1288,7 @@
   <div class="card kbd">
     <div class="kbd-top">
       <div id="kbd-label" class="label"></div>
-      <div class="kbd-field"><span id="kbd-text" class="mono"></span><span class="caret"></span></div>
+      <div class="kbd-field"><span id="kbd-text" class="mono"></span><span class="caret"></span><span class="grow"></span><button id="kbd-eye" class="kbd-eye" type="button" title="Show or hide" hidden></button></div>
       <div id="kbd-hint" class="small muted"></div>
     </div>
     <div id="kbd-chips" class="chips"></div>
@@ -1209,7 +1374,7 @@
     </div>
     <div class="label status-bat-label">Batteries</div>
     <div id="status-batteries" class="status-grid"></div>
-    <div class="body status-close">Tap anywhere, or press P3, to close.</div>
+    <div class="body status-close">Tap anywhere to close.</div>
   </div>
 </div>
 

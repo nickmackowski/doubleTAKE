@@ -181,11 +181,13 @@ def set_turn(data_dir, file_id: int, degrees: int) -> int:
 
 
 def turn_once(data_dir, file_id: int) -> int:
-    """The Rotate button: 90° more clockwise. A crop already set turns with the photo."""
-    degrees = set_turn(data_dir, file_id, turn_of(data_dir, file_id) + 90)
+    """The Rotate button: 90° counter-clockwise (Nick 2026-11-28: a portrait shot with the grip
+    up comes in lying on its left side, so one tap stands it up). Turns are kept clockwise, so
+    this is 270° more. A crop already set turns with the photo."""
+    degrees = set_turn(data_dir, file_id, turn_of(data_dir, file_id) + 270)
     params = load(data_dir, file_id)
     if params.get("crop"):
-        params["crop"] = turn_box(params["crop"])
+        params["crop"] = turn_box(params["crop"], 3)
         save(data_dir, file_id, params)
     return degrees
 

@@ -9,8 +9,11 @@ itself, in the background, from the tablet's own drive.
 
 from __future__ import annotations
 
+import collections
 import copy
 import getpass
+import json
+import os
 import shutil
 import threading
 import sys
@@ -18,7 +21,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import __version__, awake, bluetooth, cards, config, device, direct, editor, firstrun, kiosk, naming, screen, nas, network, phone, photos, power, powerctl, poweron, retention, settings, updates, usb, watermark
+from . import __version__, awake, bluetooth, cards, config, device, direct, editor, firstrun, kiosk, mail, naming, screen, nas, network, phone, photos, power, powerctl, poweron, retention, settings, speedlog, updates, usb, watermark
 from .ingest import BackupError, Reporter, copy_choice, coverage, make_plan, join_folder, next_shoot_folder, run_backup, shoot_slug
 from .ledger import Ledger
 from .mirror import run_mirror
@@ -126,11 +129,19 @@ class Station:
         self.library = Path(cfg["library"])
         self.library.mkdir(parents=True, exist_ok=True)
         self.data_dir = config.data_dir(cfg)
+        speedlog.start(self.data_dir)
+        self._first_state = True
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.quit = threading.Event()
         self.stop_backup = threading.Event()
         self.stop_mirror = threading.Event()
+        # Performance mode while heavy work runs (see _boosted); pictures made ahead (_warm).
+        self._boost_lock = threading.Lock()
+        self._boost_count = 0
+        self._boost_saved = ""
+        self._warm_queue = collections.deque()
+        self._warm_thread = None
 
         self.camera = self._no_camera()
         self.plan = None  # what was on the camera's cards when they were last read
@@ -152,6 +163,10 @@ class Station:
         self.phone_share = None
         self.phone_owns_hotspot = False  # Send to phone turned the hotspot on, so turns it off
         self.phone_pick: list = []  # (shoot, name) ticked on the Exports screen
+        # Email: the account, Contacts and the outbox, in the records folder.
+        self.mailer = mail.Mailer(self.data_dir / "mail", render=self._mail_render, brand=self._phone_brand)
+        if any(j["state"] in ("preparing", "ready", "sending") for j in self.mailer.jobs()):
+            self.mailer.start()  # emails left waiting when DoubleTake last stopped
         self.direct = direct.DirectCable()
         self.direct_state = {"active": False, "device": "", "waiting": False, "error": ""}
         self.usb_job = {"busy": False, "done": 0, "total": 0, "current": "", "error": "", "message": "", "mount": ""}
@@ -205,6 +220,10 @@ class Station:
             firstrun.user_setup()
         except Exception:
             pass  # tidying after an earlier install; tried again at the next start
+        try:
+            volume_icon(self.library)
+        except Exception:
+            pass  # only a nicety for the NAS on a Mac
         self._watch_thread = threading.Thread(target=self._watch, name="watch", daemon=True)
         self._watch_thread.start()
         if nas.installed() and getattr(self, "keys", None) is None:
@@ -216,12 +235,15 @@ class Station:
         if nas.installed():
             def boot_jobs():
                 nas.helper("boot-entry", "refresh", timeout=120)
+                nas.helper("boot-speed", timeout=120)  # no wait for the network at start-up
                 nas.helper("splash", "tune", timeout=1200)  # the shutdown fade, and the line for this tablet's name
             threading.Thread(target=boot_jobs, name="boot-jobs", daemon=True).start()
 
     def shutdown(self) -> None:
         """Stop every job cleanly. Anything part-way is picked up again next time."""
         self.quit.set()
+        if getattr(self, "mailer", None) is not None:
+            self.mailer.stop()
         if getattr(self, "keys", None) is not None:
             self.keys.stop()
             self.keys = None
@@ -769,6 +791,9 @@ class Station:
         self._was_present = present
         self._idle_camera_battery(present)
         self._auto_tick()
+        if time.time() - getattr(self, "_networks_pruned", 0) > 3600:
+            self._networks_pruned = time.time()
+            threading.Thread(target=self._forget_old_networks, name="forget-networks", daemon=True).start()
         # No sleep while photos are on the move, a computer is copying from the NAS, phones
         # are being sent photos, or the system is updating.
         b = self.backup
@@ -822,7 +847,7 @@ class Station:
         if ready and not self._alive(self._mirror_thread) and not self._holding:
             if info["waiting"] and not held_back and not self.mirror_paused and not self.mirror_blocked:
                 self.stop_mirror.clear()
-                self._mirror_thread = threading.Thread(target=self._run_mirror, name="mirror", daemon=True)
+                self._mirror_thread = threading.Thread(target=self._with_boost(self._run_mirror), name="mirror", daemon=True)
                 self._mirror_thread.start()
             elif not info["waiting"]:
                 with self.lock:
@@ -1018,6 +1043,10 @@ class Station:
         reader = self._camera_thread
         if reader is not None and reader.name == "camera-battery":
             reader.join(timeout=10)  # a quick look at the battery: let it finish
+        elif reader is not None and reader.name == "backup" and not (self.backup or {}).get("running"):
+            # The last backup has finished and is only tidying up (putting the power mode
+            # back, 1.1.3c): a moment, not a reason to say the camera is busy.
+            reader.join(timeout=10)
         with self.lock:
             if self._alive(self._camera_thread):
                 return "The camera is busy."
@@ -1027,7 +1056,7 @@ class Station:
                                listed=0, interrupted=False, reason="", error="", nothing=False,
                                previews_ok=0, previews_bad=0, manifest="", started=time.time(),
                                card_at_start=self.card.get("state"), chosen=folder)
-            self._camera_thread = threading.Thread(target=self._run_backup, args=(name,), name="backup",
+            self._camera_thread = threading.Thread(target=self._with_boost(self._run_backup), args=(name,), name="backup",
                                                    daemon=True)
             self._camera_thread.start()
         self.beep("start")
@@ -1095,6 +1124,9 @@ class Station:
             with self.lock:
                 if result is not None:
                     job.update(name=result.name or job["name"])  # Continue carries on in the same folder
+                    took = time.time() - float(job.get("started") or time.time())
+                    speedlog.note("backup", took, f"{result.verified} photos, {result.bytes_done / 1e6:.0f} MB, "
+                                f"{result.bytes_done / 1e6 / took if took > 0 else 0:.1f} MB/s overall")
                     job.update(verified=result.verified, failed=result.failed, done_bytes=result.bytes_done,
                                interrupted=result.interrupted, reason=job.get("stop_reason") or result.reason,
                                folder=result.shoot_folder, manifest=result.manifest,
@@ -1110,6 +1142,7 @@ class Station:
                 if result is not None and result.verified:
                     self.mirror_blocked = False
                     threading.Thread(target=self._make_cover, args=(result.shoot_folder,), daemon=True).start()
+                    self.warm(result.shoot_folder)
             ledger.close()
             self.wake.set()
 
@@ -1125,6 +1158,89 @@ class Station:
                 photos.picture(found[0], "thumb", found[1], editor.turn_of(self.data_dir, cover))
         except Exception:
             pass  # only a convenience: the picture is made when it is first asked for
+
+    # ----- speed on a small tablet (1.1.3c, for the FZ-M1) -------------------------------
+
+    def _with_boost(self, fn):
+        def run(*args, **kwargs):
+            with self._boosted():
+                return fn(*args, **kwargs)
+        return run
+
+    @contextmanager
+    def _boosted(self):
+        """Performance power mode while a backup, the second copy or an export runs, then the
+        mode as it was. Only from Balanced: Power saver was chosen on purpose (a low battery)."""
+        with self._boost_lock:
+            self._boost_count += 1
+            if self._boost_count == 1:
+                try:
+                    now = powerctl.get_mode()
+                    if now == "balanced" and powerctl.set_mode("performance"):
+                        self._boost_saved = now
+                except Exception:
+                    pass
+        try:
+            yield
+        finally:
+            with self._boost_lock:
+                self._boost_count -= 1
+                if self._boost_count == 0 and self._boost_saved:
+                    try:
+                        if powerctl.get_mode() == "performance":  # not changed by hand meanwhile
+                            powerctl.set_mode(self._boost_saved)
+                    except Exception:
+                        pass
+                    self._boost_saved = ""
+
+    def _heavy_work(self) -> bool:
+        b = self.backup
+        return bool((b and b.get("running")) or self.mirror.get("state") == "running" or self.export_job.get("busy"))
+
+    def warm(self, shoot_folder: str) -> None:
+        """Make a shoot's thumbnails, then its screen pictures, in the background, so the shoot
+        opens as quickly the first time as the second. Slowly: it gives way to backups and
+        exports, and runs at a low priority."""
+        self._warm_queue.append(str(shoot_folder))
+        if self._warm_thread is None or not self._warm_thread.is_alive():
+            self._warm_thread = threading.Thread(target=self._run_warm, name="warm", daemon=True)
+            self._warm_thread.start()
+
+    def _run_warm(self) -> None:
+        try:
+            import os
+
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)  # this thread only, on Linux
+        except (AttributeError, OSError):
+            pass
+        while self._warm_queue and not self.quit.is_set():
+            folder = self._warm_queue.popleft()
+            try:
+                rel = str(Path(folder).relative_to(self.library))
+            except ValueError:
+                rel = folder
+            try:
+                with self._ledger() as ledger:
+                    row = ledger.db.execute("SELECT id FROM shoots WHERE folder=?", (rel,)).fetchone()
+                    ids = [r["id"] for r in ledger.shoot_files(row["id"]) if r["status"] == "verified"] if row else []
+            except Exception:
+                continue  # only a convenience: pictures are made when first asked for
+            t0, made = time.monotonic(), 0
+            for size in ("thumb", "screen"):
+                for file_id in ids:
+                    while self._heavy_work() and not self.quit.is_set():
+                        self.quit.wait(5)  # a backup or an export goes first
+                    if self.quit.is_set():
+                        return
+                    found = self.photo_file(file_id)
+                    if found is None:
+                        continue
+                    try:
+                        if photos.picture(found[0], size, found[1], editor.turn_of(self.data_dir, file_id)):
+                            made += 1
+                    except Exception:
+                        pass
+            speedlog.note("pictures ahead", time.monotonic() - t0, f"{len(ids)} photos, {made} pictures, {Path(folder).name}")
 
     def stop_backup_now(self) -> None:
         self.stop_backup.set()
@@ -1164,6 +1280,8 @@ class Station:
                 with self.lock:
                     job["finished_at"] = time.time()
                     if result.write_seconds > 0:
+                        speedlog.note("second copy", result.write_seconds,
+                                    f"{result.write_bytes / 1e6:.0f} MB written, {result.write_bytes / 1e6 / result.write_seconds:.1f} MB/s")
                         job["write_speed"] = result.write_bytes / result.write_seconds
                     if result.read_seconds > 0:
                         job["read_speed"] = result.read_bytes / result.read_seconds
@@ -1390,7 +1508,7 @@ class Station:
         return editor.preview(screen, params, crop=crop)
 
     def turn_photo(self, file_id: int) -> dict:
-        """The Rotate button: the photo turned 90° clockwise more, in DoubleTake only. The file
+        """The Rotate button: the photo turned 90° counter-clockwise more, in DoubleTake only. The file
         itself never changes (its checksum on both copies must keep matching)."""
         if self._photo_row(file_id) is None:
             return {"error": "That photo is not on the tablet."}
@@ -1410,11 +1528,12 @@ class Station:
             self.export_job = {"busy": True, "done": 0, "total": len(rows), "current": "", "error": "",
                                "message": "", "shoot": Path(rows[0]["shoot_folder"]).name,
                                "run": self.export_job.get("run", 0) + 1}
-        threading.Thread(target=self._run_export, args=(rows, size, quality), name="export", daemon=True).start()
+        threading.Thread(target=self._with_boost(self._run_export), args=(rows, size, quality), name="export", daemon=True).start()
         return ""
 
     def _run_export(self, rows, size: str, quality: str) -> None:
         problems, made = [], 0
+        t0 = time.monotonic()
         for row in rows:
             name = row["rel_name"] or row["src_name"]
             with self.lock:
@@ -1431,6 +1550,8 @@ class Station:
                 problems.append(f"{name}: {exc}")
             with self.lock:
                 self.export_job["done"] += 1
+        took = time.monotonic() - t0
+        speedlog.note("export", took, f"{made} photos, {size} px, {took / made:.2f} s each" if made else "none made")
         with self.lock:
             self.export_job.update(busy=False, current="", error="; ".join(problems[:3]),
                                    message=f"Exported {made} photo{'s' if made != 1 else ''}." if made else "")
@@ -1527,7 +1648,8 @@ class Station:
 
     def _phone_brand(self) -> dict:
         return {"name": self.cfg.get("owner_name") or "", "website": self.cfg.get("owner_website") or "",
-                "links": self.cfg.get("phone_links") or []}
+                "links": self.cfg.get("phone_links") or [], "logo": self.phone_logo_bytes(),
+                "watermark": bool(self.cfg.get("watermark"))}
 
     def phone_logo_bytes(self):
         try:
@@ -1568,6 +1690,60 @@ class Station:
             except OSError:
                 return (0, f[1])
         return sorted(files, key=exported, reverse=True)
+
+    # ----- email ----------------------------------------------------------------------
+
+    def _mail_render(self, item: dict, size: str):
+        """One photo for an email: (file name, JPEG bytes), or None. An export as it is, or a
+        photo straight from the viewer with its edits and turn; made smaller, and marked when
+        the watermark is on, as the copies a phone gets."""
+        lines = self.watermark_lines()
+        longest = int(size) if str(size).isdigit() else 2048
+        if item.get("kind") == "export":
+            path = editor.export_file(self.library, str(item.get("shoot") or ""), str(item.get("name") or ""))
+            if path is None:
+                return None
+            body = watermark.marked_jpeg(Path(path), lines, longest=longest, quality=88)
+            return (Path(path).name, body) if body else None
+        if item.get("kind") == "photo":
+            try:
+                file_id = int(item.get("id"))
+            except (TypeError, ValueError):
+                return None
+            row = self._photo_row(file_id)
+            if row is None:
+                return None
+            name = row["rel_name"] or row["src_name"]
+            tmp = self.data_dir / "mail" / "making" / f"{file_id}.jpg"
+            try:
+                editor.export(self.library / row["shoot_folder"] / name, editor.load(self.data_dir, file_id), tmp,
+                              str(longest) if str(longest) in editor.SIZES else "2048", "high",
+                              owner={"name": self.cfg.get("owner_name") or "",
+                                     "website": self.cfg.get("owner_website") or ""},
+                              turn=editor.turn_of(self.data_dir, file_id))
+                body = watermark.marked_jpeg(tmp, lines, quality=88)
+            except Exception:
+                body = None
+            finally:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            return (Path(name).stem + ".jpg", body) if body else None
+        return None
+
+    def mail_view(self) -> dict:
+        return self.mailer.view()
+
+    def mail_send(self, to: list, size: str, photo=None, exports: bool = False) -> dict:
+        """Email the ticked exports (all of them when none are), or one photo from the viewer."""
+        if photo is not None:
+            items = [{"kind": "photo", "id": photo}]
+        elif exports:
+            items = [{"kind": "export", "shoot": s, "name": n} for s, n, _ in self.phone_files()]
+        else:
+            items = []
+        return self.mailer.queue(to, items, size)
 
     def phone_hotspot(self) -> bool:
         """Turn the hotspot on for a phone share. It goes off again when the share ends; a
@@ -1889,8 +2065,40 @@ class Station:
         return ""
 
     def nas_networks(self) -> list:
-        """The known networks, for the 'Allowed on' list."""
-        return nas.known_networks()
+        """The known networks, for the 'Allowed on' list, each with its choice and days left."""
+        self._start_network_rules()
+        out = []
+        for net in nas.known_networks():
+            net["mode"] = nas.network_mode(net, self.cfg)
+            left = nas.days_left(net, self.cfg)
+            net["days_left"] = None if left is None else max(0, int(left + 0.999))
+            out.append(net)
+        return out
+
+    def _save_networks(self) -> None:
+        config.save({k: self.cfg.get(k) for k in ("nas_trusted", "nas_kept", "nas_rules_since")})
+
+    def _start_network_rules(self) -> None:
+        if nas.start_rules(self.cfg):
+            self._save_networks()
+
+    def nas_forget(self, uuid: str) -> str:
+        names = [n["name"] for n in nas.known_networks() if n["uuid"] == uuid]
+        if not names or not nas.forget(uuid):
+            return "That network could not be forgotten. Try again."
+        self.cfg["nas_trusted"] = [n for n in self.cfg.get("nas_trusted") or [] if n not in names]
+        self.cfg["nas_kept"] = [n for n in self.cfg.get("nas_kept") or [] if n not in names]
+        self._save_networks()
+        return ""
+
+    def _forget_old_networks(self) -> None:
+        """Now and then (hourly): saved Wi-Fi not used for a week goes, unless it is kept."""
+        try:
+            self._start_network_rules()
+            if nas.forget_old(self.cfg):
+                self._save_networks()
+        except Exception:
+            pass
 
     # ----- the memory card and factory reset ---------------------------------------
 
@@ -2010,6 +2218,11 @@ class Station:
 
     def state(self) -> dict:
         now = time.time()
+        if self._first_state:  # the first screen has asked: DoubleTake is ready to use
+            self._first_state = False
+            up = speedlog.since_boot()
+            if up is not None:
+                speedlog.note("ready after boot", up, "power-on (kernel start) to the first screen")
         with self.lock:
             out = {
                 "version": version_text(__version__),
@@ -2028,6 +2241,8 @@ class Station:
                 "auto_chime": bool(self.cfg.get("auto_chime", True)),
                 "sound": dict(self.sound),
                 "status_open": self.status_open,
+                "mail": self.mailer.summary(),
+                "bottom_bar": "detailed" if self.cfg.get("bottom_bar") == "detailed" else "simple",
                 "edition": str(nas.system_state().get("edition") or ""),
                 "level_shown": dict(self.level_shown),
                 "leaving": copy.deepcopy(self.leaving),
@@ -2095,6 +2310,119 @@ def _number(path: Path):
         return None
 
 
+_BATTERY_SEEN = collections.deque()  # (time, charge now, on the charger): for a rate when none is reported
+
+
+# ----- the DoubleTake icon for the NAS on a Mac (1.1.3c; works, Nick 2026-12-07) ----------
+#
+# A Mac shows a disk's own icon when its top folder holds .VolumeIcon.icns and is marked as
+# having a custom icon (the Finder's "custom icon" flag, kept by Samba's fruit module in the
+# folder's AFP_AfpInfo stream). The share is read-only to the Mac, so DoubleTake puts both
+# there itself.
+
+def volume_icon(library) -> None:
+    library = Path(library)
+    if not library.is_dir():
+        return
+    icon = library / ".VolumeIcon.icns"
+    source = Path(__file__).parent / "web" / "volume.icns"
+    data = source.read_bytes()
+    if not icon.is_file() or icon.read_bytes() != data:
+        tmp = library / ".VolumeIcon.icns.tmp"
+        tmp.write_bytes(data)
+        os.replace(tmp, icon)
+    # AfpInfo: "AFP\0", version 1.0, file ID, backup date, then 32 bytes of Finder info whose
+    # flags (bytes 8-9) carry kHasCustomIcon (0x0400); 12 bytes spare. streams_xattr keeps a
+    # stream's data in a user xattr, with a trailing NUL.
+    finder = bytearray(32)
+    finder[8:10] = (0x0400).to_bytes(2, "big")
+    afp = b"AFP\x00" + (0x00010000).to_bytes(4, "big") + b"\x00" * 8 + bytes(finder) + b"\x00" * 12
+    name = "user.DosStream.AFP_AfpInfo:$DATA"
+    try:
+        if os.getxattr(library, name) == afp + b"\x00":
+            return
+    except OSError:
+        pass
+    try:
+        os.setxattr(library, name, afp + b"\x00")
+    except OSError:
+        pass  # a file system without user xattrs: the icon file alone
+
+
+# ----- battery IDs from Battery Drain (1.1.3c) ---------------------------------------------
+#
+# Battery Drain (Nick's separate battery tool) gives each pack a 6-character ID, with a note,
+# kept in ~/.local/share/battery-drain/battery-ids.json. DoubleTake only reads it, and shows the
+# ID and note in place of the serial; without it (or for a pack not in it), the serial as before.
+
+BATTERY_IDS = Path(os.path.expanduser("~/.local/share/battery-drain/battery-ids.json"))
+PRODUCT_NAME = Path("/sys/class/dmi/id/product_name")
+_ids_cache = {"key": None, "data": None}
+
+
+def _battery_ids(path=None):
+    path = Path(path or BATTERY_IDS)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if _ids_cache["key"] != key:
+        data = None
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and str(loaded.get("format", "")).startswith("battery-drain battery IDs"):
+                data = loaded
+        except (OSError, ValueError):
+            pass
+        _ids_cache.update(key=key, data=data)
+    return _ids_cache["data"]
+
+
+def battery_tag(battery: str, manufacturer: str, model_name: str, serial: str, ids_file=None, product_file=None,
+                choices: list = None):
+    """(ID, note) for a pack, from Battery Drain's file: one pack with this maker, model and
+    serial is that one; two (packs that report the same serial) are told apart by Battery
+    Drain's answer for this tablet's bay, or shown as "A or B?". ("", "") when not known."""
+    data = _battery_ids(ids_file)
+    if not data or not serial:
+        return "", ""
+    found = [p for p in data.get("packs") or [] if isinstance(p, dict) and p.get("id")
+             and str(p.get("manufacturer", "")).strip() == manufacturer
+             and str(p.get("model_name", "")).strip() == model_name
+             and str(p.get("serial_number", "")).strip() == serial]
+    if len(found) == 1:
+        return str(found[0]["id"])[:12], str(found[0].get("note") or "")[:40]
+    if len(found) > 1:
+        try:
+            machine = Path(product_file or PRODUCT_NAME).read_text().strip()
+        except OSError:
+            machine = ""
+        ids = {str(p["id"]): p for p in found}
+        for bay in data.get("bays") or []:
+            if isinstance(bay, dict) and bay.get("machine") == machine and bay.get("battery") == battery \
+                    and str(bay.get("id")) in ids:
+                p = ids[str(bay["id"])]
+                return str(p["id"])[:12], str(p.get("note") or "")[:40]
+        if choices is not None:  # for settle_twins: the packs it could be, with their notes
+            choices.extend((i, str(ids[i].get("note") or "")[:40]) for i in sorted(ids))
+        return " or ".join(sorted(ids)[:2]) + "?", ""
+    return "", ""
+
+
+def settle_twins(packs: list) -> None:
+    """By elimination: a pack that could be A or B is B when A is known to be in another bay of
+    this tablet (one pack cannot be in two bays). Packs carry "choices" from battery_tag."""
+    known = {p["tag"] for p in packs if p.get("tag") and not p.get("choices")}
+    for p in packs:
+        left = [c for c in p.get("choices") or [] if c[0] not in known]
+        if p.get("choices") and len(left) == 1:
+            p["tag"], p["note"] = left[0]
+            known.add(left[0][0])
+    for p in packs:
+        p.pop("choices", None)
+
+
 def _tablet_battery(root: str = "/sys/class/power_supply") -> dict:
     """The tablet's own batteries: each one, and all of them taken together.
 
@@ -2142,10 +2470,24 @@ def _tablet_battery(root: str = "/sys/class/power_supply") -> dict:
                                          (supply / "model_name").read_text().strip() if (supply / "model_name").exists() else "") if x)
         except OSError:
             pass
+        serial = ""
+        try:
+            serial = (supply / "serial_number").read_text().strip() if (supply / "serial_number").exists() else ""
+        except OSError:
+            pass
+        def raw(name):
+            try:
+                return (supply / name).read_text().strip() if (supply / name).exists() else ""
+            except OSError:
+                return ""
+        choices = []
+        tag, note = battery_tag(supply.name, raw("manufacturer"), raw("model_name"), serial, choices=choices)
         packs.append({"name": supply.name, "label": f"Battery {len(packs) + 1}", "level": level,
-                      "status": status.lower(), "model": model,
+                      "status": status.lower(), "model": model, "serial": serial, "tag": tag, "note": note,
+                      "choices": choices,
                       "health": round(100 * pack_full / design) if pack_full and design else None,
                       "cycles": _number(supply / "cycle_count") or None})
+    settle_twins(packs)
     if not states:
         return {}
     if full:
@@ -2168,6 +2510,18 @@ def _tablet_battery(root: str = "/sys/class/power_supply") -> dict:
         if low:
             swap = low[0]["label"]
     # Time left, from how fast the charge is going now: to empty on battery, to full on the charger.
+    # Some batteries report no rate (the 7212's say 0 W): then it is worked out from how fast the
+    # stored charge has moved over the last 10 minutes.
+    stamp = time.monotonic()
+    if _BATTERY_SEEN and _BATTERY_SEEN[-1][2] != on_power:
+        _BATTERY_SEEN.clear()  # plugged in or out: a fresh start
+    _BATTERY_SEEN.append((stamp, now, on_power))
+    while _BATTERY_SEEN and stamp - _BATTERY_SEEN[0][0] > 600:
+        _BATTERY_SEEN.popleft()
+    if not rate and _BATTERY_SEEN and stamp - _BATTERY_SEEN[0][0] >= 120:
+        moved = abs(now - _BATTERY_SEEN[0][1])
+        if moved:
+            rate = moved / ((stamp - _BATTERY_SEEN[0][0]) / 3600)
     minutes = None
     if rate and full:
         hours = (full - now) / rate if on_power else now / rate

@@ -52,6 +52,10 @@ DEFAULTS = {
     "nas_cable": True,
     "nas_hotspot": True,
     "nas_trusted": [],
+    # Saved Wi-Fi networks kept for good (Keep, Trust always); the others are forgotten after
+    # NETWORK_DAYS without connecting, counted from nas_rules_since at the least (1.1.3c).
+    "nas_kept": [],
+    "nas_rules_since": 0,
     # A cable that finds no network becomes a direct link to the laptop at the other end.
     "direct_cable": True,
     # Where the second copy lives: "microsd" (the card slot) or "usb" (a USB drive).
@@ -63,6 +67,9 @@ DEFAULTS = {
     "photo_sort": "taken_asc",
     # The zoom level double-tap goes to in the viewer: 50, 75 or 100 percent.
     "viewer_zoom": 100,
+    # The bottom bar: "simple" (one number, the room for photos on both copies) or "detailed"
+    # (each copy with its own free space).
+    "bottom_bar": "simple",
     # The viewer's line of photo details on the photo: shown, or hidden with a tap.
     "viewer_info": True,
     # Who took the photos: on the phone page, and in exported JPEGs (Artist, Copyright).

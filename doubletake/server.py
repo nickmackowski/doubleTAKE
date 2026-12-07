@@ -14,13 +14,14 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, bluetooth, editor, naming, phone, photos, settings
+from . import __version__, bluetooth, editor, naming, phone, photos, settings, speedlog
 from . import kiosk as kiosk_session
 from .station import Station
 
@@ -84,7 +85,11 @@ def make_handler(station: Station, on_quit):
             path, cache = found
             turn = editor.turn_of(station.data_dir, file_id)
             if kind in ("thumb.jpg", "screen.jpg"):
+                kept = (Path(cache) / photos._cache_name(kind[:-4], turn)).is_file()
+                t0 = time.monotonic()
                 made = photos.picture(path, kind[:-4], cache, turn)
+                if not kept and made is not None:  # made while the screen waited: worth knowing
+                    speedlog.note(kind[:-4] + " made", time.monotonic() - t0, f"{path.name}, turn {turn}")
                 if made is None:
                     return self._json({"error": "no preview"}, 404)
                 return self._file(made, "max-age=86400")
@@ -112,6 +117,45 @@ def make_handler(station: Station, on_quit):
                     return self._json({"error": "no preview"}, 404)
                 return self._jpeg(body)
             return self._json({"error": "not found"}, 404)
+
+        def _mail(self, path, data):
+            """Email: the account, Contacts, recent addresses, sending and the outbox."""
+            m = station.mailer
+            what = path[len("/api/mail/"):]
+            if what == "account":
+                pw = data.get("password")
+                error = m.set_account(str(data.get("from") or ""), None if pw is None else str(pw))
+                return {"ok": not error, "error": error}
+            if what == "test":
+                error = m.send_test()
+                return {"ok": not error, "error": error}
+            if what == "contact":
+                done = m.save_contact(str(data.get("name") or ""), str(data.get("email") or ""), str(data.get("id") or ""))
+                return dict(done, ok=not done.get("error"))
+            if what == "contact/delete":
+                m.delete_contact(str(data.get("id") or ""))
+                return {"ok": True}
+            if what == "recent/clear":
+                m.clear_recent()
+                return {"ok": True}
+            if what == "recent/forget":
+                m.forget_recent(str(data.get("email") or ""))
+                return {"ok": True}
+            if what == "message":
+                error = m.set_message(str(data.get("message") or ""))
+                return {"ok": not error, "error": error}
+            if what == "send":
+                to = data.get("to") if isinstance(data.get("to"), list) else []
+                photo = data.get("photo")
+                done = station.mail_send([str(x) for x in to], str(data.get("size") or "2048"),
+                                         photo=photo if isinstance(photo, int) else None, exports=bool(data.get("exports")))
+                return dict(done, ok=not done.get("error"))
+            if what == "cancel":
+                return {"ok": m.cancel(str(data.get("id") or ""))}
+            if what == "retry":
+                m.retry()
+                return {"ok": True}
+            return {"ok": False, "error": "not found"}
 
         def _export(self, path, query):
             """/export/<shoot>/<name>?t=thumb|full: an exported JPEG, or a small picture of it."""
@@ -211,6 +255,8 @@ def make_handler(station: Station, on_quit):
                 return self._json(station.backup_choices())
             if url.path == "/api/exports":
                 return self._json(station.exports())
+            if url.path == "/api/mail":
+                return self._json(station.mail_view())
             if url.path == "/api/settings/logo":
                 body = station.phone_logo_bytes()
                 if body is None:
@@ -303,6 +349,8 @@ def make_handler(station: Station, on_quit):
                     error = station.edit_save(int(data.get("id") or 0), data.get("params"))
                 except (TypeError, ValueError):
                     error = "Not a photo."
+            elif path.startswith("/api/mail/"):
+                return self._json(self._mail(path, data))
             elif path == "/api/photo/turn":
                 try:
                     done = station.turn_photo(int(data.get("id") or 0))
@@ -403,6 +451,8 @@ def make_handler(station: Station, on_quit):
             elif path == "/api/nas/trust":
                 changes = data.get("changes")
                 error = station.nas_trust(changes) if isinstance(changes, dict) else "Nothing to change."
+            elif path == "/api/nas/forget":
+                error = station.nas_forget(str(data.get("uuid") or ""))
             elif path == "/api/nas/networks":
                 return self._json({"networks": station.nas_networks()})
             elif path == "/api/card/report":
@@ -470,6 +520,18 @@ user_pref("browser.startup.page", 0);
 user_pref("browser.startup.couldRestoreSession.count", -1);
 user_pref("browser.tabs.warnOnClose", false);
 user_pref("browser.translations.automaticallyPopup", false);
+// Lets Firefox read chrome/userChrome.css (below), which hides its toolbars for good.
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+"""
+
+# Firefox draws its window, with the tab strip and the address bar, a moment before --kiosk makes
+# it full screen: a "browser" flashes at every start (Nick, FZ-M1, 1.1.3c). This profile is only
+# ever the screens, so its toolbars are hidden from the first frame.
+_KIOSK_CHROME = """\
+/* Written by DoubleTake: this Firefox only shows DoubleTake's screens. */
+#navigator-toolbox, #TabsToolbar, #nav-bar, #PersonalToolbar, #titlebar, #toolbar-menubar,
+#sidebar-box, #sidebar-main, .browserStack > findbar { visibility: collapse !important; }
+#main-window, #browser, .browserContainer, .browserStack, tabpanels { background: #0A0E12 !important; }
 """
 
 
@@ -495,6 +557,8 @@ def open_screens(url: str, kiosk: bool):
             profile = Path(os.path.expanduser("~/.local/share/doubletake/firefox-profile"))
             profile.mkdir(parents=True, exist_ok=True)
             (profile / "user.js").write_text(_KIOSK_PREFS, encoding="utf-8")
+            (profile / "chrome").mkdir(exist_ok=True)
+            (profile / "chrome" / "userChrome.css").write_text(_KIOSK_CHROME, encoding="utf-8")
             forget_session(profile)
             # A dark window from the first moment, before the screens have drawn.
             env = dict(os.environ, GTK_THEME="Adwaita:dark")

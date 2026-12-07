@@ -1233,3 +1233,26 @@ class ShutdownFadeTests(HelperBase):
         self.rec.answers = {"journalctl": (0, "1.0 a: something\n", "")}
         self.assertTrue(self.job("splash", "tune")[1]["skipped"])
         self.assertIn("shutdown_fade = 50;", self.file("/usr/share/plymouth/themes/doubletake/doubletake.script"))
+
+
+class BootSpeedTests(HelperBase):
+    """1.1.3c: no wait for the network at start-up (3.7 s on the FZ-M1), put back on reset."""
+
+    def test_the_network_wait_goes_and_comes_back(self):
+        self.rec.answers = {"is-enabled NetworkManager-wait-online": (0, "enabled\n", "")}
+        code, result = self.job("boot-speed")
+        self.assertTrue(result["ok"] and result["changed"], result)
+        self.assertTrue(self.rec.ran("systemctl", "disable", "NetworkManager-wait-online.service"))
+        self.rec.answers = {"is-enabled NetworkManager-wait-online": (1, "disabled\n", "")}
+        code, result = self.job("boot-speed")
+        self.assertFalse(result["changed"])  # once only
+        self.job("reset")
+        self.assertTrue(self.rec.ran("systemctl", "enable", "NetworkManager-wait-online.service"))
+
+    def test_not_before_the_first_start_is_done(self):
+        os.makedirs(os.path.join(self.root, "var/lib/doubletake"))
+        open(os.path.join(self.root, "var/lib/doubletake/firstboot"), "w").close()
+        self.rec.answers = {"is-enabled NetworkManager-wait-online": (0, "enabled\n", "")}
+        code, result = self.job("boot-speed")
+        self.assertEqual(result.get("skipped"), "first start not done")
+        self.assertFalse(self.rec.ran("systemctl", "disable", "NetworkManager-wait-online.service"))

@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.1.3c
+- **Email photos.** From your own Gmail or Google Workspace address, with a Google app
+  password (Settings › Email; the password shows as you type it, and its 16 letters are
+  counted). **Email N** on the Exports screen, and ✉ in the viewer for one photo, made on the
+  spot with its edits, turn and watermark. 2048 or 1080 px. The email looks like your phone
+  page: your logo, name, website and link buttons, your own message, the photos in two
+  columns, and the DoubleTake mark. Emails wait in an outbox until the tablet is online; a
+  refused sign-in says so, with the mail server's reason.
+- **Contacts,** on a page of their own (Settings › Email › Contacts): A to Z, Search, Add,
+  Edit. The Email box shows the six you email most, and **+ Find or type** finds the rest
+  as you type. Recent addresses, with Save to contacts, and "Save to Contacts?" after
+  sending to a new address.
+- **RAW files from every major brand get pictures:** Sony ARW, Canon CR2 and CR3, Fujifilm
+  RAF, Olympus / OM System ORF, Panasonic RW2, Pentax PEF and Hasselblad 3FR join Nikon and
+  DNG, from the preview each camera keeps inside its files (tried with real files from each
+  brand). Before, they were backed up but had no thumbnails, viewer or exports. A new
+  **Supported cameras** section in the guide lists them and what to expect.
+- **Saved Wi-Fi networks tidy themselves** (Settings › NAS › Change, which explains each
+  choice): Visiting, Keep, Trust for a week or Trust always. Visiting and week-trusted
+  networks are forgotten after 7 days without connecting; Forget now removes one at once.
+  Networks trusted before become Trust always.
+- **Keyboard:** Shift as on a phone (one capital, then small letters; a double tap locks
+  capitals), names start each word with a capital, and **@** and **.** sit either side of
+  Space, now in the middle of the bottom row.
+- **Bottom bar: Simple or Detailed** (Settings › Display and theme); Detailed shows Copy 1
+  and Copy 2 side by side. The version moves to About and the tablet's status, and a grey
+  cloud stands for the cloud copy coming in DoubleTake 2.0.
+- **Quicker on the Panasonic FZ-M1, now the main tablet:** Rotate is instant (and turns
+  counter-clockwise); a shoot's thumbnails and screen pictures are made in the background
+  after its backup; Performance power mode during backups, the second copy and exports;
+  no wait for the network at start-up; no flash of a browser bar while starting.
+- **Batteries:** health in words ("Reports 94% of new · Excellent · 212 cycles"), each
+  pack's serial number, and a time left even when a battery reports no power use. A pack
+  named by the separate Battery Drain tool shows that ID in place of its serial.
+- **The NAS on a Mac** shows the DoubleTake icon when it is connected.
+- **Smaller things:** FSDC in green when linked (red in the red looks); Micron microSD
+  cards show as Micron; the TRON boot picture reads TRUSTED REPLICATION OF ORIGINAL
+  NEGATIVES; Tablet status says "Tap anywhere to close"; the logo preview fits on the FZ-M1;
+  Start right after a backup no longer says "The camera is busy".
+
 ## 1.1.2c
 - **Three tablets:** the Dell Latitude 7220 and 7212 and the Panasonic FZ-M1, each with its
   buttons put to work (the [table](docs/USER-GUIDE.md#the-tablets-own-keys); the FZ-M1's A

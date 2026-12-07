@@ -32,8 +32,8 @@ class Plan:
 
 
 def _has_content(path: Path) -> bool:
-    try:
-        return any(path.iterdir())
+    try:  # DoubleTake's own Mac icon file (1.1.3c) is not content
+        return any(not p.name.startswith(".VolumeIcon") for p in path.iterdir())
     except OSError:
         return False
 

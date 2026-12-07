@@ -65,6 +65,14 @@ class AboutTests(unittest.TestCase):
         self.assertEqual(settings.copy2_hardware("/dev/mmcblk0p1", self.root),
                          "SanDisk SN512 microSD, 500 GB, made 03/2025")
 
+    def test_copy2_a_micron_card_made_by_atp(self):
+        """Nick's Micron 512 GB card reports ATP's maker code with OEM "AP": shown as on its label."""
+        self.sys_files("sys/block/mmcblk0", {"size": str(503 * 10**9 // 512), "device/manfid": "0x000009",
+                                              "device/oemid": "0x4150", "device/name": "MB78B",
+                                              "device/type": "SD", "device/date": "07/2023"})
+        self.assertEqual(settings.copy2_hardware("/dev/mmcblk0p1", self.root),
+                         "Micron MB78B microSD, 503 GB, made 07/2023")
+
     def test_copy2_a_card_from_an_unknown_maker(self):
         self.sys_files("sys/block/mmcblk0", {"size": str(64 * 10**9 // 512), "device/manfid": "0x0000aa",
                                               "device/name": "ABCDE", "device/type": "SD", "device/date": "nonsense"})

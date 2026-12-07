@@ -139,6 +139,7 @@ def public(cfg: dict) -> dict:
         "nas_cable": bool(cfg.get("nas_cable", True)),
         "nas_hotspot": bool(cfg.get("nas_hotspot", True)),
         "nas_trusted": list(cfg.get("nas_trusted") or []),
+        "nas_kept": list(cfg.get("nas_kept") or []),
         "photo_sort": cfg.get("photo_sort", "taken_asc"),
         "rename_on_import": bool(cfg.get("rename_on_import", False)),
         "direct_cable": bool(cfg.get("direct_cable", True)),
@@ -147,6 +148,7 @@ def public(cfg: dict) -> dict:
         "rename_tokens": naming.TOKENS,
         "viewer_zoom": int(cfg.get("viewer_zoom", 100)),
         "viewer_info": bool(cfg.get("viewer_info", True)),
+        "bottom_bar": "detailed" if cfg.get("bottom_bar") == "detailed" else "simple",
         "owner_name": cfg.get("owner_name") or "",
         "owner_website": cfg.get("owner_website") or "",
         "phone_links": [dict(link) for link in cfg.get("phone_links") or []][:MAX_LINKS],
@@ -213,7 +215,7 @@ def apply(cfg: dict, changes: dict) -> str:
             clean[key] = value
         elif key in ("nas_cable", "nas_hotspot") and isinstance(value, bool):
             clean[key] = value
-        elif key == "nas_trusted" and isinstance(value, list) and all(isinstance(v, str) for v in value):
+        elif key in ("nas_trusted", "nas_kept") and isinstance(value, list) and all(isinstance(v, str) for v in value):
             clean[key] = sorted({v for v in value if v and len(v) <= 64})
         elif key == "direct_cable" and isinstance(value, bool):
             clean[key] = value
@@ -227,6 +229,8 @@ def apply(cfg: dict, changes: dict) -> str:
                 return problem
             clean[key] = value.strip()
         elif key == "photo_sort" and value in ("taken_asc", "taken_desc", "name_asc", "name_desc"):
+            clean[key] = value
+        elif key == "bottom_bar" and value in ("simple", "detailed"):
             clean[key] = value
         elif key == "viewer_zoom" and value in (50, 75, 100):
             clean[key] = value
@@ -416,6 +420,9 @@ def _drive(path: str, root: str = "/") -> str:
 _SD_MAKERS = {0x01: "Panasonic", 0x02: "Kioxia", 0x03: "SanDisk", 0x1b: "Samsung", 0x1d: "ADATA",
               0x28: "Lexar", 0x31: "Silicon Power", 0x41: "Kingston", 0x74: "Transcend",
               0x76: "Patriot", 0x82: "Sony"}
+# Cards made by one company and sold under another's name: (maker code, OEM letters) ->
+# the name on the label. Micron's 512 GB microSD reports ATP's code with "AP" (Nick's card, 2026).
+_SD_SOLD_AS = {(0x09, "AP"): "Micron"}
 _USB_SPEEDS = {"480": "USB 2.0", "5000": "USB 3 (5 Gb/s)", "10000": "USB 3 (10 Gb/s)",
                "20000": "USB 3 (20 Gb/s)"}
 
@@ -439,9 +446,14 @@ def copy2_hardware(device: str, root: str = "/") -> str:
     if disk.startswith("mmcblk"):
         dev = here / "device"
         try:
-            maker = _SD_MAKERS.get(int(read(dev / "manfid") or "0", 16), "")
+            code = int(read(dev / "manfid") or "0", 16)
         except ValueError:
-            maker = ""
+            code = 0
+        try:  # the OEM id: two letters, as a number (0x4150 is "AP")
+            oem = bytes.fromhex(f"{int(read(dev / 'oemid') or '0', 16):04x}").decode("ascii", "replace")
+        except ValueError:
+            oem = ""
+        maker = _SD_SOLD_AS.get((code, oem)) or _SD_MAKERS.get(code, "")
         kind = "microSD" if read(dev / "type") in ("SD", "") else read(dev / "type")
         parts.append(" ".join(x for x in (maker, read(dev / "name"), kind) if x))
         try:

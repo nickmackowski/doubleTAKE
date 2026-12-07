@@ -409,7 +409,7 @@ async function loadStatus() {
   try { t = await getJSON("/api/status"); } catch (err) { return; }
   if (!t || t.error) return;
   setText("status-sub", t.host ? "on " + t.host : "");
-  statusRows($("status-dt"), t.version, [t.system]);
+  statusRows($("status-dt"), t.version, [t.system, "Cloud copy: coming in DoubleTake 2.0"]);
   statusRows($("status-photos"), n(t.photos) + plural(t.photos, " photo", " photos"),
              [n(t.shoots) + plural(t.shoots, " shoot", " shoots") + " in the library"]);
   const c1 = t.copy1;
@@ -442,13 +442,12 @@ async function loadStatus() {
     card.className = "status-card";
     const label = document.createElement("div");
     label.className = "label";
-    label.textContent = pack.label + (pack.model ? " · " + pack.model : "");
+    label.textContent = pack.label + (pack.model ? " · " + pack.model : "") + packName(pack, " · ");
     card.append(label);
     const inner = document.createElement("div");
     const state = { charging: "Charging", discharging: "In use", full: "Full", "not charging": "Not charging" }[pack.status] || pack.status;
     statusRows(inner, (pack.level === null ? "?" : pack.level + "%") + "  ·  " + state,
-               [pack.health ? "Health " + pack.health + "% of new" + (pack.cycles ? ", " + n(pack.cycles) + plural(pack.cycles, " cycle", " cycles") : "")
-                            : (pack.cycles ? n(pack.cycles) + plural(pack.cycles, " cycle", " cycles") : "")],
+               [healthLine(pack)],
                pack.level, pack.level !== null && pack.level <= 20);
     card.append(inner);
     box.append(card);
@@ -634,6 +633,7 @@ function render() {
   renderPowerWait();
   renderUsbJob();
   renderPhone();
+  renderMailBar();
   renderModal();
 }
 
@@ -662,6 +662,7 @@ function renderBar(v) {
   }
   show("back", !!BACK[v]);
   show("rotate", (v === "viewer" || (v === "editor" && !!ed)) && !!shoot && !!shoot.files.length);
+  show("mail-photo", v === "viewer" && !!shoot && !!shoot.files.length);
   show("home", !!BACK[v] && BACK[v] !== "home");  // straight home, when that saves a tap
   show("bar-icon", v === "home");
   const titles = { home: "DoubleTake \u2022 " + (S.edition === "tron" ? "Trusted Replication of Original Negatives" : "Field Station"), library: "Shoot library", settings: "Settings", exports: "Exports" };
@@ -719,12 +720,12 @@ function renderBatteryCard() {
     what.className = "what";
     const t = document.createElement("div");
     t.className = "t";
-    t.textContent = p.label + (p.model ? "  ·  " + p.model : "");
+    t.textContent = p.label + (p.model ? "  ·  " + p.model : "") + packName(p, "  ·  ");
     const b = document.createElement("div");
     b.className = "body";
     const state = p.camera ? "Below 10% a backup does not start; one running stops after the photo it is on"
       : ({ charging: "Charging", discharging: "In use", full: "Full", "not charging": "Not charging" }[p.status] || "Idle");
-    b.textContent = state + (p.health ? ". Holds " + p.health + "% of what it held new." : ".");
+    b.textContent = state + (p.camera ? "." : (healthLine(p) ? ". " + healthLine(p) + "." : "."));
     what.append(t, b);
     const level = document.createElement("div");
     level.className = "num-m";
@@ -936,8 +937,24 @@ function renderHome() {
 
   renderNasTile();
   renderRoom();
-  renderVersion($("foot-version"), S.version);
   setText("foot-problem", S.problem);
+}
+
+// ----- battery health: the battery's own report, with a word and its cycles -----
+// The battery's chip estimates what it holds now against when new; it re-learns only after a
+// full run-down and recharge, so it is called a report. Excellent 90%+, Good 80-89%, Fair 60-79%,
+// Replace below 60% (Nick, 2026-11-29). Cycles only where the battery reports them (the Dells' 0).
+// A pack's name: its Battery Drain ID and note when Battery Drain knows it, else its serial.
+function packName(p, sep) {
+  if (p.tag) return sep + p.tag + (p.note ? sep + p.note : "");
+  return p.serial ? sep + "serial " + p.serial : "";
+}
+function healthWord(h) { return h >= 90 ? "Excellent" : h >= 80 ? "Good" : h >= 60 ? "Fair" : "Replace"; }
+function healthLine(p) {
+  const parts = [];
+  if (p.health) parts.push("Reports " + p.health + "% of new \u00b7 " + healthWord(p.health));
+  if (p.cycles) parts.push(n(p.cycles) + plural(p.cycles, " cycle", " cycles"));
+  return parts.join(" \u00b7 ");
 }
 
 // ----- the bottom bar: room for photos -----
@@ -978,6 +995,25 @@ function roomInfo(t, k, m) {
 }
 function renderRoom() {
   const r = roomInfo(S.tablet || {}, S.card || {}, S.mirror || {});
+  const detailed = S.bottom_bar === "detailed";
+  show("foot-room", !detailed);
+  show("foot-detail", detailed);
+  if (detailed) {
+    // Each copy with its own free space and its own warning, as before 1.1.2c.
+    const k = S.card || {}, t = S.tablet || {};
+    const word = k.kind === "usb" ? "drive" : "card";
+    setText("fd-val1", space(t.free, t.total));
+    setText("fd-val2", k.state === "ready" ? space(k.free, k.total) : "No " + word);
+    const warn1 = r.one ? (r.one === "out" ? "Full" : "Nearly full") : "";
+    const warn2 = r.two ? r.warn.replace(/^Copy 2 /, "").replace(/ for Copy 2$/, "") : "";
+    setText("fd-warn1", warn1 ? " \u00b7 " + warn1 : "");
+    setText("fd-warn2", warn2 && !/^No /.test(warn2) ? " \u00b7 " + warn2 : "");
+    $("fd-warn1").className = "foot-warn " + r.one;
+    $("fd-warn2").className = "foot-warn " + r.two;
+    $("fd-ico1").className = "foot-ico " + r.one;
+    $("fd-ico2").className = "foot-ico " + r.two;
+    return;
+  }
   setText("foot-room-val", r.value);
   setText("foot-warn", r.warn ? " · " + r.warn : "");
   $("foot-warn").className = "foot-warn " + (r.one === "out" || r.two === "out" ? "out" : "low");
@@ -1408,7 +1444,7 @@ function clockTime(seconds) {
 $("where-cancel").addEventListener("click", () => show("where", false));
 $("back").addEventListener("click", () => go(BACK[shown] || "home"));
 
-// Rotate: the photo shown, 90 degrees clockwise more. For cameras that do not record which
+// Rotate: the photo shown, 90 degrees counter-clockwise more. For cameras that do not record which
 // way up they were held (the Insta360). Only DoubleTake's pictures turn; the file never changes.
 let turning = false;
 $("rotate").addEventListener("click", async () => {
@@ -1423,8 +1459,17 @@ $("rotate").addEventListener("click", async () => {
       ed.saveTimer = 0;
       await post("/api/edit", { id: file.id, params: Object.assign({}, ed.params) });
     }
+    // Turn what is on the screen at once; the sharp turned picture replaces it when it is ready.
+    const shownImg = inEditor ? $("ed-img") : $("vw-fit");
+    const r = shownImg.getBoundingClientRect();
+    const fitScale = r.width && r.height ? Math.min(r.width / r.height, r.height / r.width) : 1;
+    shownImg.style.transition = "transform .18s ease-out";
+    shownImg.style.transform = "rotate(-90deg) scale(" + fitScale.toFixed(3) + ")";
+    const settle = () => { shownImg.style.transition = "none"; shownImg.style.transform = ""; };
     const reply = await post("/api/photo/turn", { id: file.id });
-    if (!reply || reply.error) return;
+    if (!reply || reply.error) { settle(); return; }
+    shownImg.addEventListener("load", settle, { once: true });
+    setTimeout(settle, 4000);  // in case the new picture never comes
     file.turn = reply.turn;
     const at = shoot.files.indexOf(file);
     const cell = $("grid").children[at];
@@ -2518,6 +2563,8 @@ function exLabels() {
   const count = exportsData ? exportsData.count : 0;
   setText("ex-phone", k ? "Send " + n(k) + " to phone" : "Send all to phone");
   setText("ex-usb", k ? "Copy " + n(k) + " to USB" : "Copy all to USB");
+  setText("ex-mail-t", k ? "Email " + n(k) : "Email all");
+  $("ex-mail").disabled = !count;
   show("ex-clear", k > 0);
   show("ex-all", count > 0 && k < count);
   for (const box of document.querySelectorAll("#ex-list .thumb")) box.classList.toggle("on", exPicked.has(box.dataset.k));
@@ -2909,6 +2956,7 @@ function renderSettings() {
   for (const t of document.querySelectorAll("[data-theme-pick]")) t.classList.toggle("on", t.dataset.themePick === prefs.theme);
   for (const t of document.querySelectorAll("[data-cockpit-pick]")) t.classList.toggle("on", t.dataset.cockpitPick === prefs.cockpit_theme);
   segment("set-look", prefs.look);
+  segment("set-bar", prefs.bottom_bar);
   segment("set-dark", prefs.screen_dark_after);
   segment("set-sleep", prefs.sleep_on_battery);
   segment("set-sleep-ac", prefs.sleep_on_charger);
@@ -3127,27 +3175,23 @@ function renderNasSettings() {
   setText("nas-login", n.user ? "Change" : "Set up");
   toggle("nas-cable", prefs.nas_cable);
   toggle("nas-hotspot", prefs.nas_hotspot);
-  const wifi = nasNets.filter((x) => x.kind === "wifi");
-  rebuild("nas-wifi", wifi.map((x) => Object.assign({}, x, { on: prefs.nas_trusted.indexOf(x.name) >= 0 })), (x) => {
+  // Saved Wi-Fi: the one in use first, then the kept ones, then by name. Each says what it is
+  // set to; Change opens the box that explains the four choices.
+  const order = { always: 0, keep: 1, week: 2, visiting: 3 };
+  const wifi = nasNets.filter((x) => x.kind === "wifi")
+    .sort((a, b) => (b.device ? 1 : 0) - (a.device ? 1 : 0) || order[a.mode] - order[b.mode] || a.name.localeCompare(b.name));
+  rebuild("nas-wifi", wifi, (x) => {
     const row = document.createElement("div");
     row.className = "setrow";
     const what = document.createElement("div"); what.className = "what";
     const t = document.createElement("div"); t.className = "t"; t.textContent = x.name;
     const b = document.createElement("div"); b.className = "body";
-    b.textContent = x.secured ? "Saved Wi-Fi network." : "No password, so it cannot be trusted.";
+    b.textContent = netLine(x);
     what.append(t, b);
-    row.append(what);
-    if (x.secured) {
-      const sw = document.createElement("button");
-      sw.type = "button"; sw.className = "toggle" + (x.on ? " on" : "");
-      sw.innerHTML = "<span>" + (x.on ? "On" : "Off") + "</span>";
-      sw.addEventListener("click", () => {
-        const list = prefs.nas_trusted.filter((v) => v !== x.name);
-        if (!x.on) list.push(x.name);
-        trust({ nas_trusted: list });
-      });
-      row.append(sw);
-    }
+    const change = document.createElement("button");
+    change.type = "button"; change.className = "btn"; change.textContent = "Change";
+    change.addEventListener("click", () => openNet(x));
+    row.append(what, change);
     return row;
   });
   const how = [];
@@ -3165,6 +3209,80 @@ function renderNasSettings() {
   if (!how.length) how.push("Switch the shared folder on to see the addresses.");
   $("nas-how").replaceChildren(...how.map((line) => { const d = document.createElement("div"); d.className = "how"; d.textContent = line; return d; }));
 }
+
+// ----- a saved network's choices -----
+
+const NET_CHOICES = [
+  ["visiting", "Visiting", "The NAS stays closed. Forgotten after 7 days without connecting.", "For a coffee shop or the airport."],
+  ["keep", "Keep", "The NAS stays closed. Kept until you forget it.", "For a friend's Wi-Fi you use now and then."],
+  ["week", "Trust for a week", "The NAS opens. Forgotten, with its trust, after 7 days without connecting.", "For a hotel or a client's office."],
+  ["always", "Trust always", "The NAS opens. Kept until you forget it.", "For home and your phone's hotspot."],
+];
+const NET_NAMES = { visiting: "Visiting", keep: "Kept", week: "Trusted for a week", always: "Always trusted" };
+
+function netDays(x) {
+  if (x.days_left == null) return "";
+  return x.days_left <= 1 ? "forgotten within a day" : (x.mode === "week" ? n(x.days_left) + " days left" : "forgotten in " + n(x.days_left) + " days");
+}
+
+function netLine(x) {
+  const parts = [NET_NAMES[x.mode] || "Visiting", x.mode === "week" || x.mode === "always" ? "NAS open" : "NAS closed"];
+  if (!x.secured) parts[1] = "no password, so the NAS stays closed";
+  if (x.device) parts.push("Connected now");
+  else if (netDays(x)) parts.push(netDays(x));
+  return parts.join(" \u00b7 ");
+}
+
+let netOpen = null;
+
+function openNet(x) {
+  netOpen = x;
+  renderNet();
+  show("net-modal", true);
+}
+
+function renderNet() {
+  const x = netOpen;
+  if (!x) return;
+  setText("nm-title", x.name);
+  setText("nm-sub", (x.device ? "Connected now. " : "") + (x.secured ? "What should the tablet do with this network?"
+    : "This network has no password, so the NAS never opens on it."));
+  $("nm-choices").replaceChildren(...NET_CHOICES.map(([mode, title, what, use]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "nm-choice" + (x.mode === mode ? " on" : "");
+    b.disabled = !x.secured && (mode === "week" || mode === "always");
+    b.innerHTML = '<div class="t"></div><div class="body"></div><div class="body muted"></div>';
+    b.children[0].textContent = title; b.children[1].textContent = what; b.children[2].textContent = use;
+    b.addEventListener("click", () => setNet(mode));
+    return b;
+  }));
+}
+
+async function setNet(mode) {
+  const x = netOpen;
+  if (!x || !prefs) return;
+  const trusted = prefs.nas_trusted.filter((v) => v !== x.name);
+  const kept = (prefs.nas_kept || []).filter((v) => v !== x.name);
+  if (mode === "week" || mode === "always") trusted.push(x.name);
+  if (mode === "keep" || mode === "always") kept.push(x.name);
+  x.mode = mode;
+  renderNet();
+  await trust({ nas_trusted: trusted, nas_kept: kept });
+  loadNasNetworks();
+}
+
+$("nm-done").addEventListener("click", () => { netOpen = null; show("net-modal", false); });
+$("nm-forget").addEventListener("click", async () => {
+  const x = netOpen;
+  if (!x) return;
+  if (!await ask("Forget " + x.name, "The tablet forgets this network and its password. To join it again, choose it in Settings, Network and type the password.", "Forget")) return;
+  const reply = await post("/api/nas/forget", { uuid: x.uuid });
+  if (reply && reply.error) { await ask("Not forgotten", reply.error, "OK"); return; }
+  netOpen = null;
+  show("net-modal", false);
+  loadNasNetworks();
+});
 
 async function trust(changes) {
   const reply = await post("/api/nas/trust", { changes: changes });
@@ -3259,6 +3377,7 @@ for (const b of document.querySelectorAll(".rail [data-sec]")) {
     if (section === "nas") loadNasNetworks();
     if (section === "bluetooth") loadBluetooth();
     if (section === "folders") renderNaming();
+    if (section === "email") { mailPage = "home"; mailSearch = ""; show("mail-home", true); show("mail-contacts-page", false); show("mail-recent-page", false); loadMail(); }
   });
 }
 function rememberLook(look, theme) {
@@ -3287,6 +3406,7 @@ for (const t of document.querySelectorAll("[data-cockpit-pick]")) {
   });
 }
 $("set-splash").addEventListener("click", () => change({ boot_splash: !prefs.splash_on }));
+for (const b of $("set-bar").children) b.addEventListener("click", () => { change({ bottom_bar: b.dataset.v }); S.bottom_bar = b.dataset.v; renderRoom(); });
 for (const b of $("set-look").children) {
   b.addEventListener("click", () => {
     const look = b.dataset.v;
@@ -3374,7 +3494,7 @@ function editLink(i) {
   const links = (prefs.phone_links || []).map((l) => Object.assign({}, l));
   const was = i < links.length ? links[i] : { label: "", url: "" };
   openKeyboard({
-    label: "Button label, such as Instagram", value: was.label, max: 30, any: true,
+    label: "Button label, such as Instagram", value: was.label, max: 30, any: true, caps: "words",
     done: (label) => openKeyboard({
       label: "Web address for " + (label.trim() || "the button"), value: was.url, max: 200, any: true,
       hint: "Such as instagram.com/yourname",
@@ -3389,7 +3509,7 @@ function editLink(i) {
 }
 
 $("set-owner-name-edit").addEventListener("click", () => openKeyboard({
-  label: "Your name, as on the phone page and in exported photos", value: prefs.owner_name, max: 80, any: true,
+  label: "Your name, as on the phone page and in exported photos", value: prefs.owner_name, max: 80, any: true, caps: "words",
   done: (name) => change({ owner_name: name.trim() }),
 }));
 $("set-owner-site-edit").addEventListener("click", () => openKeyboard({
@@ -3789,7 +3909,9 @@ const WIZ_STEPS = [
       if (ssid) {
         const on = prefs.nas_trusted.includes(ssid);
         out.push(wizRow("This Wi-Fi: " + ssid, "Trust it only if it is your own, at home.",
-          wizToggle(on, () => trust({ nas_trusted: on ? prefs.nas_trusted.filter((v) => v !== ssid) : prefs.nas_trusted.concat([ssid]) }))));
+          // Home, set up once: Trust always (kept), not a week.
+          wizToggle(on, () => trust(on ? { nas_trusted: prefs.nas_trusted.filter((v) => v !== ssid), nas_kept: (prefs.nas_kept || []).filter((v) => v !== ssid) }
+                                       : { nas_trusted: prefs.nas_trusted.concat([ssid]), nas_kept: (prefs.nas_kept || []).filter((v) => v !== ssid).concat([ssid]) }))));
       } else {
         out.push(wizStatus("To trust your home Wi-Fi, join it in Settings, Network, then switch it on in Settings, NAS."));
       }
@@ -3911,14 +4033,41 @@ const SYMBOL_ROWS = ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?|"];
 const BACKSPACE = '<svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-6-6z"/><path d="M13 10l4 4M17 10l-4 4"/></svg>';
 let kb = null;
 
+// Shift works as on a phone: one tap gives one capital, then lowercase again; a second tap
+// straight after locks capitals on (the key lit) until it is tapped again. caps: "words" starts
+// each word with a capital by itself (names), "none" never does (addresses, passwords).
+// secret: hidden as dots, with an eye to show it; reveal: true starts it shown.
+// hint may be a function of the text, drawn again as it is typed; it returns a string, or
+// {text, warn} to show it in amber.
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7c2 0 3.7.7 5.1 1.6M22 12s-3.6 7-10 7c-2 0-3.7-.7-5.1-1.6M3 3l18 18"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+let lastShiftTap = 0;
+
 function openKeyboard(options) {
-  kb = { value: options.value || "", max: options.max || 60, done: options.done, cancel: options.cancel, upper: false,
-         any: !!options.any, secret: !!options.secret, reveal: false, symbols: false };
+  kb = { value: options.value || "", max: options.max || 60, done: options.done, cancel: options.cancel, shift: 0,
+         any: !!options.any, secret: !!options.secret, reveal: !!options.reveal, symbols: false,
+         caps: options.caps || "none", hint: options.hint || "", multiline: !!options.multiline, email: !!options.email,
+         chips: options.chips || [], chipsAdd: !!options.chipsAdd, chipsSig: null };
   setText("kbd-label", options.label || "");
-  setText("kbd-hint", options.hint || "");
-  rebuildChips(options.chips || []);
+  autoShift();
   drawKeys();
   show("kbd", true);
+}
+
+// A name starts each word with a capital: at the start, and after a space.
+function autoShift() {
+  if (kb.shift === 2) return;
+  if (kb.caps === "words") kb.shift = (!kb.value || kb.value.endsWith(" ")) ? 1 : 0;
+  else if (kb.caps === "sentences") kb.shift = (!kb.value.trim() || /[.!?]\s+$|\n\s*$/.test(kb.value)) ? 1 : 0;
+}
+
+function tapShift() {
+  const now = performance.now();
+  if (kb.shift === 2) kb.shift = 0;
+  else if (kb.shift === 1 && now - lastShiftTap < 450) kb.shift = 2;
+  else kb.shift = kb.shift ? 0 : 1;
+  lastShiftTap = now;
+  drawKeys();
 }
 
 // The keys act as the finger lands (pointerdown), so typing is quick. The tap's own click
@@ -3946,26 +4095,68 @@ function closeKeyboard(save) {
 }
 
 function shownValue() {
-  return kb.secret && !kb.reveal ? "\u2022".repeat(kb.value.length) : kb.value;
+  if (kb.secret && !kb.reveal) return "\u2022".repeat(kb.value.length);
+  // A long text shows its end, where the typing is; a new line shows as \u21b5.
+  const text = kb.multiline ? kb.value.replace(/\n/g, " \u21b5 ") : kb.value;
+  return kb.multiline && text.length > 60 ? "\u2026" + text.slice(-60) : text;
 }
-function refreshText() { setText("kbd-text", shownValue()); }
+function refreshText() {
+  setText("kbd-text", shownValue());
+  const eye = $("kbd-eye");
+  eye.hidden = !kb.secret;
+  if (kb.secret) {
+    eye.innerHTML = (kb.reveal ? EYE_OFF : EYE) + "<span>" + (kb.reveal ? "Hide" : "Show") + "</span>";
+    eye.classList.toggle("on", kb.reveal);
+  }
+  // Chips: a fixed list, or a function of the text (matching contacts as it is typed).
+  const chips = typeof kb.chips === "function" ? kb.chips(kb.value) : kb.chips;
+  const sig = JSON.stringify(chips.map((c) => typeof c === "string" ? c : c.label));
+  if (sig !== kb.chipsSig) { kb.chipsSig = sig; rebuildChips(chips, kb.chipsAdd); }
+  const h = typeof kb.hint === "function" ? kb.hint(kb.value) : kb.hint;
+  const hint = typeof h === "string" ? { text: h, warn: false } : (h || { text: "", warn: false });
+  setText("kbd-hint", hint.text || "");
+  $("kbd-hint").classList.toggle("warn", !!hint.warn);
+}
+$("kbd-eye").addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  if (kb) { kb.reveal = !kb.reveal; refreshText(); }
+});
 
 function typeKey(ch) {
   if (!kb || kb.value.length >= kb.max) return;
   kb.value += ch;
-  refreshText();
+  const was = kb.shift;
+  if (kb.shift === 1) kb.shift = 0;  // one capital only
+  autoShift();
+  if (kb.shift !== was) drawKeys(); else refreshText();
 }
 
-function rebuildChips(names) {
-  $("kbd-chips").replaceChildren(...names.map((name) => {
+function backspace() {
+  if (!kb) return;
+  kb.value = kb.value.slice(0, -1);
+  const was = kb.shift;
+  autoShift();
+  if (kb.shift !== was) drawKeys(); else refreshText();
+}
+
+// A chip is a string (added to the text, or put in its place), or {label, pick}: pick() is
+// called and the keyboard closes (a contact found by typing).
+function rebuildChips(items, add) {
+  $("kbd-chips").replaceChildren(...items.map((item) => {
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = "btn";
-    chip.textContent = name;
-    chip.addEventListener("click", () => { kb.value = name; refreshText(); });
+    chip.className = "btn" + (typeof item === "string" ? "" : " pick");
+    chip.textContent = typeof item === "string" ? item : item.label;
+    chip.addEventListener("click", () => {
+      if (!kb) return;
+      if (typeof item !== "string") { const pick = item.pick; closeKeyboard(false); pick(); return; }
+      kb.value = add ? kb.value + item : item;
+      autoShift();
+      drawKeys();
+    });
     return chip;
   }));
-  show("kbd-chips", names.length > 0);
+  show("kbd-chips", items.length > 0);
 }
 
 function keyButton(label, onPress, extra, html) {
@@ -3985,28 +4176,44 @@ function drawKeys() {
     const row = document.createElement("div");
     row.className = "kbd-row";
     if (i === 3 && !kb.symbols) {
-      row.append(keyButton(kb.upper ? "ABC" : "abc", () => { kb.upper = !kb.upper; drawKeys(); }, "wide" + (kb.upper ? " on" : "")));
+      const label = kb.shift === 2 ? "\u21ea ABC" : "\u21e7 " + (kb.shift ? "Abc" : "abc");
+      row.append(keyButton(label, tapShift, "wide" + (kb.shift === 2 ? " on" : kb.shift === 1 ? " once" : "")));
     }
     for (const ch of letters) {
-      const shown = kb.upper && !kb.symbols ? ch.toUpperCase() : ch;
+      const shown = kb.shift && !kb.symbols ? ch.toUpperCase() : ch;
       row.append(keyButton(shown, () => typeKey(shown)));
     }
     if (i === 3) {
-      row.append(keyButton("", () => { kb.value = kb.value.slice(0, -1); refreshText(); }, "wide", BACKSPACE));
+      row.append(keyButton("", backspace, "wide", BACKSPACE));
     }
     return row;
   });
+  // The bottom row: Space in the middle, the other keys split evenly either side (Nick,
+  // 1.1.3c): words on the outside, symbols next to Space.
+  const cancel = keyButton("Cancel", () => closeKeyboard(false), "wide");
+  const clear = keyButton("Clear", () => { kb.value = ""; autoShift(); drawKeys(); }, "wide");
+  const done = keyButton("Done", () => closeKeyboard(true), "wide done");
+  const symbols = kb.any ? keyButton(kb.symbols ? "abc" : "#+=", () => { kb.symbols = !kb.symbols; drawKeys(); }, "wide") : null;
+  // Every keyboard that takes any text has @ and . (Nick, 1.1.3c); the email message has
+  // a new-line key in place of @; simple names (folders, files) have - and _, all they allow.
+  let left, right;
+  if (!kb.any) {
+    left = [cancel, clear, keyButton("-", () => typeKey("-"))];
+    right = [keyButton("_", () => typeKey("_")), done];
+  } else {
+    const third = kb.multiline ? keyButton("\u21b5 Line", () => typeKey("\n"), "wide") : keyButton("@", () => typeKey("@"));
+    left = [cancel, clear, third];
+    right = [keyButton(".", () => typeKey(".")), symbols, done];
+  }
+  const side = (keys) => {
+    const g = document.createElement("div");
+    g.className = "kbd-side";
+    g.append(...keys.filter(Boolean));
+    return g;
+  };
   const last = document.createElement("div");
-  last.className = "kbd-row";
-  last.append(keyButton("Cancel", () => closeKeyboard(false), "wide"));
-  if (kb.any) last.append(keyButton(kb.symbols ? "abc" : "#+=", () => { kb.symbols = !kb.symbols; drawKeys(); }, "wide"));
-  if (kb.secret) last.append(keyButton(kb.reveal ? "Hide" : "Show", () => { kb.reveal = !kb.reveal; drawKeys(); }, "wide"));
-  last.append(keyButton("Clear", () => { kb.value = ""; refreshText(); }, "wide"));
-  if (!kb.any) last.append(keyButton("-", () => typeKey("-")), keyButton("_", () => typeKey("_")));
-  last.append(
-    keyButton("Space", () => typeKey(" "), "wide space"),
-    keyButton("Done", () => closeKeyboard(true), "wide done"),
-  );
+  last.className = "kbd-row kbd-last";
+  last.append(side(left), keyButton("Space", () => typeKey(" "), "wide space"), side(right));
   $("kbd-keys").replaceChildren(...rows, last);
 }
 
@@ -4014,12 +4221,452 @@ document.addEventListener("keydown", (event) => {
   if (!kb) return;
   if (event.key === "Enter") closeKeyboard(true);
   else if (event.key === "Escape") closeKeyboard(false);
-  else if (event.key === "Backspace") { kb.value = kb.value.slice(0, -1); refreshText(); }
+  else if (event.key === "Backspace") backspace();
   else if (event.key.length === 1 && (kb.any || /[A-Za-z0-9 ._-]/.test(event.key))) typeKey(event.key);
   else return;
   event.preventDefault();
   event.stopPropagation();
 }, true);
+
+// ===== Email ===============================================================================
+// From the photographer's own account to Contacts or any address: the ticked exports (all of
+// them when none are), or the one photo in the viewer. Made and sent by the engine; offline, an
+// email waits in the outbox (shown in Exports) and goes once the tablet is online.
+
+const EMAIL_RE = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[A-Za-z]{2,}$/;
+const MAIL_DOMAINS = ["@gmail.com", "@yahoo.com", "@icloud.com", "@outlook.com", ".com", ".org"];
+let mailData = null;   // the account (no password), Contacts, recent addresses
+let mm = null;         // the open Email box: { what, file, count, to: [addresses], typed: [addresses], size }
+
+async function loadMail() {
+  try { mailData = await getJSON("/api/mail"); } catch (err) { return null; }
+  if (section === "email") renderMailSettings();
+  if (mm) renderMailBox();
+  return mailData;
+}
+
+function mailWhen(t) {
+  if (!t) return "";
+  const d = new Date(t * 1000);
+  const today = new Date().toDateString() === d.toDateString();
+  return (today ? "today " : shortDate(d.getFullYear(), d.getMonth() + 1, d.getDate()) + " ") +
+    d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function contactName(address) {
+  const c = (mailData && mailData.contacts || []).find((x) => x.email.toLowerCase() === address.toLowerCase());
+  return c ? c.name : address;
+}
+
+// ----- Settings, Email -----
+
+function mailRow(title, sub, buttons) {
+  const row = document.createElement("div");
+  row.className = "setrow";
+  const what = document.createElement("div"); what.className = "what";
+  const t = document.createElement("div"); t.className = "t"; t.textContent = title;
+  const b = document.createElement("div"); b.className = "body"; b.textContent = sub;
+  what.append(t, b);
+  row.append(what, ...buttons);
+  return row;
+}
+
+function mailButton(label, onClick, kind) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "btn" + (kind ? " " + kind : ""); b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+let mailPage = "home";   // Settings, Email: "home", "contacts" or "recent"
+let mailSearch = "";     // what the Contacts page is narrowed to
+
+function showMailPage(page) {
+  mailPage = page;
+  if (page !== "contacts") mailSearch = "";
+  show("mail-home", page === "home");
+  show("mail-contacts-page", page === "contacts");
+  show("mail-recent-page", page === "recent");
+  const panel = document.querySelector('[data-panel="email"]');
+  if (panel) panel.scrollTop = 0;
+  renderMailSettings();
+}
+
+// What a contact's search matches: any part of the name or the address.
+function contactMatches(c, text) {
+  const q = text.trim().toLowerCase();
+  return !q || (c.name + " " + c.email).toLowerCase().includes(q);
+}
+
+function renderMailSettings() {
+  if (!mailData) return;
+  setText("set-mail-from", mailData.from || "Not set. Your own address, such as info@yourname.com.");
+  setText("set-mail-pw", mailData.password_set ? "•••• •••• •••• •••• · made for DoubleTake in your account, not your own password"
+    : "Not set. In your Google account: Security, 2-Step Verification on, then App passwords. Make one named DoubleTake.");
+  const last = mailData.last_sent || {};
+  setText("set-mail-check", last.at ? "Last sent " + mailWhen(last.at) + ", to " + (last.to || []).map(contactName).join(", ") + "."
+    : "Sends a short email to your own address, to see that it works.");
+  $("set-mail-test").disabled = !(mailData.from && mailData.password_set);
+  // The message on one line (a new line shows as a space); the standard one says so.
+  const words = (mailData.message || mailData.standard_message || "").replace(/\s+/g, " ");
+  setText("set-mail-msg", mailData.message ? "\u201c" + words + "\u201d"
+    : "\u201c" + words + "\u201d The standard words. Your website and links from Send to phone follow.");
+  const people = mailData.contacts || [];
+  const recent = mailData.recent || [];
+  setText("set-mail-ncontacts", n(people.length));
+  setText("set-mail-nrecent", n(recent.length));
+
+  // Contacts: A to Z with a letter over each group, or narrowed by a search.
+  setText("mail-contacts-n", "· " + n(people.length));
+  const shown = people.filter((c) => contactMatches(c, mailSearch));
+  setText("mail-search-text", mailSearch || "Search by name or address");
+  $("mail-search-text").classList.toggle("hint", !mailSearch);
+  show("mail-search", people.length > 6 || !!mailSearch);
+  show("mail-search-clear", !!mailSearch);
+  const rows = [];
+  let letter = "";
+  for (const c of shown) {
+    const L = (c.name || c.email).charAt(0).toUpperCase();
+    if (!mailSearch && L !== letter) {
+      letter = L;
+      const h = document.createElement("div"); h.className = "label mail-letter"; h.textContent = L;
+      rows.push(h);
+    }
+    rows.push(mailRow(c.name, c.email, [mailButton("Edit", () => openContact(c))]));
+  }
+  if (!people.length) rows.push(mailRow("No contacts yet", "Add the people you send photos to most, by name.", []));
+  else if (mailSearch) {
+    const note = document.createElement("div"); note.className = "setrow plain";
+    const b = document.createElement("div"); b.className = "small muted";
+    b.textContent = shown.length ? n(shown.length) + " of " + n(people.length) + "." : "No contact has “" + mailSearch + "” in it.";
+    note.append(b); rows.push(note);
+  }
+  $("set-mail-contacts").replaceChildren(...rows);
+
+  setText("mail-recent-n", "· " + n(recent.length));
+  $("set-mail-recent").replaceChildren(...(recent.length ? recent.map((r) => mailRow(r.email, "Sent " + mailWhen(r.at), [
+    mailButton("Save to contacts", () => newContact(r.email)),
+    mailButton("Forget", async () => { await post("/api/mail/recent/forget", { email: r.email }); loadMail(); }),
+  ])) : [mailRow("None", "Addresses you type in when emailing photos show here, so they can be saved to Contacts.", [])]));
+  $("set-mail-clear").disabled = !recent.length;
+}
+
+// ----- one contact: name, address, Delete -----
+
+let contactOpen = null;
+
+function openContact(c) {
+  contactOpen = Object.assign({}, c);
+  renderContact();
+  show("contact-modal", true);
+}
+function renderContact() {
+  if (!contactOpen) return;
+  setText("cm-title", contactOpen.name);
+  setText("cm-name", contactOpen.name);
+  setText("cm-email", contactOpen.email);
+}
+async function saveContact(changes) {
+  const c = Object.assign({}, contactOpen, changes);
+  const reply = await post("/api/mail/contact", { id: c.id, name: c.name, email: c.email });
+  if (reply && reply.error) { await ask("Not saved", reply.error, "OK"); return; }
+  contactOpen = c;
+  renderContact();
+  loadMail();
+}
+$("cm-name-edit").addEventListener("click", () => openKeyboard({
+  label: "Name", value: contactOpen.name, max: 60, any: true, caps: "words",
+  done: (name) => { if (name.trim()) saveContact({ name: name.trim() }); },
+}));
+$("cm-email-edit").addEventListener("click", () => openKeyboard({
+  label: "Email address for " + contactOpen.name, value: contactOpen.email, max: 120, any: true,
+  chips: MAIL_DOMAINS, chipsAdd: true, email: true,
+  done: (email) => { if (email.trim()) saveContact({ email: email.trim() }); },
+}));
+$("cm-delete").addEventListener("click", async () => {
+  const c = contactOpen;
+  if (!await ask("Delete " + c.name, c.email + " comes out of Contacts.", "Delete")) return;
+  await post("/api/mail/contact/delete", { id: c.id });
+  contactOpen = null;
+  show("contact-modal", false);
+  loadMail();
+});
+$("cm-done").addEventListener("click", () => { contactOpen = null; show("contact-modal", false); });
+
+// A new contact: the name, then the address (given already when it comes from Recent).
+function newContact(email) {
+  openKeyboard({
+    label: email ? "Name for " + email : "Name, as you will see it (such as Coach Smith)", value: "", max: 60, any: true, caps: "words",
+    done: (name) => {
+      const save = async (address) => {
+        const reply = await post("/api/mail/contact", { name: name.trim(), email: address.trim() });
+        if (reply && reply.error) await ask("Not saved", reply.error, "OK");
+        await loadMail();
+      };
+      if (email) { save(email); return; }
+      openKeyboard({
+        label: "Email address for " + (name.trim() || "this contact"), value: "", max: 120, any: true,
+        chips: MAIL_DOMAINS, chipsAdd: true, email: true, done: save,
+      });
+    },
+  });
+}
+// Kept for the Email box's "Save to Contacts?"
+function editContact(c) { if (c && c.id) openContact(c); else newContact(c && c.email); }
+
+$("set-mail-to-contacts").addEventListener("click", () => showMailPage("contacts"));
+$("set-mail-to-recent").addEventListener("click", () => showMailPage("recent"));
+$("mail-contacts-back").addEventListener("click", () => showMailPage("home"));
+$("mail-recent-back").addEventListener("click", () => showMailPage("home"));
+$("mail-search").addEventListener("click", (e) => {
+  if (e.target.closest("#mail-search-clear")) return;
+  openKeyboard({
+    label: "Search Contacts", value: mailSearch, max: 60, any: true,
+    hint: (text) => {
+      const people = (mailData && mailData.contacts) || [];
+      const found = people.filter((c) => contactMatches(c, text)).length;
+      return text.trim() ? n(found) + " of " + n(people.length) + " match." : "";
+    },
+    done: (text) => { mailSearch = text.trim(); renderMailSettings(); },
+  });
+});
+$("mail-search-clear").addEventListener("click", () => { mailSearch = ""; renderMailSettings(); });
+$("set-mail-add").addEventListener("click", () => newContact(""));
+$("set-mail-clear").addEventListener("click", async () => {
+  if (!await ask("Clear recent addresses", "The addresses typed in lately are forgotten. Contacts stay.", "Clear")) return;
+  await post("/api/mail/recent/clear");
+  loadMail();
+});
+$("set-mail-msg-edit").addEventListener("click", () => {
+  if (!mailData) return;
+  openKeyboard({
+    label: "The email's message", value: mailData.message || "", max: 1000, any: true,
+    caps: "sentences", multiline: true,
+    hint: "Leave it empty for the standard words. Your website and links from Send to phone are added below it.",
+    done: async (text) => {
+      const reply = await post("/api/mail/message", { message: text });
+      if (reply && reply.error) await ask("Not saved", reply.error, "OK");
+      loadMail();
+    },
+  });
+});
+$("set-mail-from-edit").addEventListener("click", () => openKeyboard({
+  label: "Your email address: photos come from it", value: (mailData && mailData.from) || "", max: 120, any: true,
+  chips: MAIL_DOMAINS, chipsAdd: true, email: true,
+  done: async (address) => {
+    const reply = await post("/api/mail/account", { from: address.trim() });
+    if (reply && reply.error) await ask("Not saved", reply.error, "OK");
+    loadMail();
+  },
+}));
+// Google's app passwords are 16 letters (shown in four groups of four). Counted as it is typed,
+// so a letter missed or doubled shows before it is saved, not as a failed email later.
+function appPasswordHint(value) {
+  const letters = value.replace(/\s/g, "").length;
+  if (!letters) return "The 16 letters Google showed when you made it, spaces or not. Not your own password.";
+  if (letters === 16) return "16 letters. That is the right length.";
+  return { text: letters + " letters typed: Google's app passwords have 16. Check for a letter missed or typed twice.", warn: true };
+}
+$("set-mail-pw-edit").addEventListener("click", () => {
+  if (!mailData || !mailData.from) { ask("Your address first", "Enter the address the photos come from, then its app password.", "OK"); return; }
+  openKeyboard({
+    label: "App password for " + mailData.from, value: "", max: 64, any: true, secret: true, reveal: true,
+    hint: appPasswordHint,
+    done: async (pw) => {
+      if (!pw.trim()) return;
+      const letters = pw.replace(/\s/g, "").length;
+      if (letters !== 16 && !await ask("Save it anyway?", letters + " letters were typed, and Google's app " +
+        "passwords have 16. A letter may be missing or typed twice.", "Save anyway")) return;
+      const reply = await post("/api/mail/account", { from: mailData.from, password: pw });
+      if (reply && reply.error) await ask("Not saved", reply.error, "OK");
+      loadMail();
+    },
+  });
+});
+$("set-mail-test").addEventListener("click", async () => {
+  $("set-mail-test").disabled = true;
+  setText("set-mail-check", "Sending...");
+  const reply = await post("/api/mail/test");
+  await loadMail();
+  if (reply && reply.error) await ask("The test did not go", reply.error, "OK");
+  else setText("set-mail-check", "Sent. Look for \u201cDoubleTake: email works\u201d in " + mailData.from + ".");
+});
+
+// ----- the Email box -----
+
+async function openMail(what, file) {
+  const count = what === "photo" ? 1 : (exPicked.size || (exportsData ? exportsData.count : 0));
+  if (!count) return;
+  mm = { what: what, file: file || null, count: count, to: [], typed: [], size: "2048" };
+  show("mail-modal", true);
+  renderMailBox();
+  await loadMail();
+}
+
+function closeMail() { mm = null; show("mail-modal", false); }
+
+// The Email box shows this many contacts: the ones emailed most (then A to Z); the rest are
+// found by typing. Sized for the FZ-M1's screen.
+const MOST_USED = 6;
+function mostUsed(people) {
+  if (people.length <= MOST_USED) return people.slice();
+  return people.slice().sort((a, b) => (b.sent || 0) - (a.sent || 0) || (b.last || 0) - (a.last || 0) ||
+    a.name.localeCompare(b.name)).slice(0, MOST_USED);
+}
+
+function mmToggle(address) {
+  const i = mm.to.findIndex((a) => a.toLowerCase() === address.toLowerCase());
+  if (i >= 0) mm.to.splice(i, 1); else mm.to.push(address);
+  renderMailBox();
+}
+
+function mmCard(name, sub, address) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "mm-c" + (mm.to.some((a) => a.toLowerCase() === address.toLowerCase()) ? " on" : "");
+  const n1 = document.createElement("span"); n1.className = "n"; n1.textContent = name;
+  const a1 = document.createElement("span"); a1.className = "a"; a1.textContent = sub;
+  b.append(n1, a1);
+  b.addEventListener("click", () => mmToggle(address));
+  return b;
+}
+
+function renderMailBox() {
+  if (!mm) return;
+  const ready = !!(mailData && mailData.from && mailData.password_set);
+  const photo = mm.what === "photo" && mm.file;
+  setText("mm-title", photo ? "Email this photo" : "Email " + n(mm.count) + plural(mm.count, " photo", " photos"));
+  setText("mm-sub", photo ? mm.file.name + ", with your edits" + (prefs && prefs.watermark ? " and watermark" : "") + ". Nothing is added to Exports."
+    : (exPicked.size ? "The ticked exports" : "All the exports") + (prefs && prefs.watermark ? ", with your watermark." : "."));
+  show("mm-thumb", !!photo);
+  if (photo) $("mm-thumb").src = "/photo/" + mm.file.id + "/thumb.jpg" + turned(mm.file.turn);
+  show("mm-setup", !!mailData && !ready);
+  show("mm-form", ready);
+  if (!ready) { $("mm-send").disabled = true; return; }
+  const chips = mm.to.map((a) => {
+    const c = document.createElement("button");
+    c.type = "button"; c.className = "mm-chip";
+    c.append(document.createTextNode(contactName(a)));
+    const x = document.createElement("b"); x.textContent = "\u00d7"; c.append(x);
+    c.addEventListener("click", () => mmToggle(a));
+    return c;
+  });
+  if (!chips.length) { const e = document.createElement("span"); e.className = "empty-to"; e.textContent = "Tap a name below, or Find or type."; chips.push(e); }
+  $("mm-to").replaceChildren(...chips);
+  const people = mailData.contacts || [];
+  show("mm-contacts-group", people.length > 0);
+  const shown = mostUsed(people);
+  // Anyone picked with Find or type shows among the cards too, so it can be tapped off again.
+  for (const a of mm.to) {
+    const c = people.find((x) => x.email.toLowerCase() === a.toLowerCase());
+    if (c && !shown.includes(c)) shown.push(c);
+  }
+  $("mm-contacts-label").textContent = people.length > MOST_USED ? "Most used" : "Contacts";
+  if (people.length > MOST_USED) {
+    const more = document.createElement("span"); more.className = "mm-more";
+    more.textContent = " \u00b7 the other " + n(people.length - MOST_USED) + ": + Find or type";
+    $("mm-contacts-label").append(more);
+  }
+  $("mm-contacts").replaceChildren(...shown.map((c) => mmCard(c.name, c.email, c.email)));
+  const recent = (mailData.recent || []).concat(mm.typed.filter((a) => !people.some((c) => c.email.toLowerCase() === a.toLowerCase()) &&
+    !(mailData.recent || []).some((r) => r.email.toLowerCase() === a.toLowerCase())).map((a) => ({ email: a, at: 0 })));
+  show("mm-recent-group", recent.length > 0);
+  $("mm-recent").replaceChildren(...recent.map((r) => mmCard(r.email, r.at ? "sent " + mailWhen(r.at) : "typed in", r.email)));
+  for (const b of $("mm-size").children) b.classList.toggle("on", b.dataset.size === mm.size);
+  const each = mm.size === "1080" ? 0.35 : 1.3;  // MB, about, for a JPEG of that size
+  const total = each * mm.count;
+  setText("mm-est", "About " + (total < 10 ? total.toFixed(1) : Math.round(total)) + " MB" +
+    (total > 17 ? ", as " + Math.ceil(total / 17) + " emails" : ""));
+  setText("mm-from", "From " + mailData.from + (prefs && prefs.owner_name ? " \u00b7 \u201cPhotos from " + prefs.owner_name + "\u201d" : "") + ".");
+  $("mm-send").disabled = !mm.to.length;
+  setText("mm-send", mm.to.length === 1 ? "Send to " + contactName(mm.to[0]) : mm.to.length ? "Send to " + mm.to.length : "Send");
+}
+
+$("mm-cancel").addEventListener("click", closeMail);
+$("mm-setup-go").addEventListener("click", () => { closeMail(); section = "email"; go("settings"); loadMail(); });
+for (const b of $("mm-size").children) b.addEventListener("click", () => { if (mm) { mm.size = b.dataset.size; renderMailBox(); } });
+// A tap on the To box itself (not on a name in it) types an address too.
+$("mm-to").addEventListener("click", (e) => { if (!e.target.closest(".mm-chip")) $("mm-type").click(); });
+// Find or type: the keyboard, with the contacts that match what is typed as buttons above the
+// keys (one tap adds that person); or a whole new address, then Done.
+$("mm-type").addEventListener("click", () => openKeyboard({
+  label: "Find a contact, or type an address", value: "", max: 120, any: true, chipsAdd: true, email: true,
+  chips: (text) => {
+    const q = text.trim();
+    // Part way through an address: the usual endings, to add with one tap.
+    if (q.includes("@")) return q.endsWith("@") ? MAIL_DOMAINS.filter((d) => d.startsWith("@")).map((d) => d.slice(1)) : [".com", ".org"];
+    const found = q ? ((mailData && mailData.contacts) || []).filter((c) => contactMatches(c, q)).slice(0, 6) : [];
+    return found.map((c) => ({ label: c.name + " \u00b7 " + c.email, pick: () => {
+      if (mm && !mm.to.some((a) => a.toLowerCase() === c.email.toLowerCase())) { mm.to.push(c.email); renderMailBox(); }
+    } })).concat(MAIL_DOMAINS.filter((d) => d.startsWith("@")));
+  },
+
+  done: async (text) => {
+    const address = text.trim();
+    if (!address || !mm) return;
+    if (!EMAIL_RE.test(address)) {
+      // A name typed, not an address: when it is one contact, that one.
+      const found = ((mailData && mailData.contacts) || []).filter((c) => contactMatches(c, address));
+      if (found.length === 1) {
+        if (!mm.to.some((a) => a.toLowerCase() === found[0].email.toLowerCase())) mm.to.push(found[0].email);
+        renderMailBox();
+        return;
+      }
+    }
+    if (!EMAIL_RE.test(address)) { await ask("Not an email address", "\u201c" + address + "\u201d does not look like one. Check it and type it again.", "OK"); return; }
+    if (!mm.typed.some((a) => a.toLowerCase() === address.toLowerCase())) mm.typed.push(address);
+    if (!mm.to.some((a) => a.toLowerCase() === address.toLowerCase())) mm.to.push(address);
+    renderMailBox();
+  },
+}));
+$("mm-send").addEventListener("click", async () => {
+  if (!mm || !mm.to.length) return;
+  const body = { to: mm.to, size: mm.size };
+  if (mm.what === "photo") body.photo = mm.file.id; else body.exports = true;
+  $("mm-send").disabled = true;
+  const reply = await post("/api/mail/send", body);
+  if (reply && reply.error) { await ask("Not sent", reply.error, "OK"); renderMailBox(); return; }
+  const fresh = mm.typed.filter((a) => mm.to.some((t) => t.toLowerCase() === a.toLowerCase()) &&
+    !(mailData.contacts || []).some((c) => c.email.toLowerCase() === a.toLowerCase()));
+  closeMail();
+  for (const address of fresh) {
+    if (await ask("Save to Contacts?", address + " is not in Contacts yet. Save it, with a name, so it is one tap next time?", "Save"))
+      await new Promise((resolve) => openKeyboard({
+        label: "Name for " + address, value: "", max: 60, any: true, caps: "words",
+        done: async (name) => { await post("/api/mail/contact", { name: name.trim(), email: address }); resolve(); },
+        cancel: resolve,
+      }));
+  }
+});
+$("ex-mail").addEventListener("click", () => openMail("exports"));
+$("mail-photo").addEventListener("click", () => { if (shoot && shoot.files[vw.index]) openMail("photo", shoot.files[vw.index]); });
+
+// ----- the outbox, in Exports -----
+
+function renderMailBar() {
+  const m = S.mail || {};
+  const busy = m.waiting > 0, failed = m.failed > 0;
+  show("ex-outbox", busy || failed);
+  if (!busy && !failed) return;
+  const who = (m.first_to || []).join(", ");
+  const photos = m.first_photos ? n(m.first_photos) + plural(m.first_photos, " photo", " photos") : "";
+  if (busy) {
+    setText("ex-outbox-text", m.sending ? "Sending email" : n(m.waiting) + plural(m.waiting, " email", " emails") + " waiting");
+    setText("ex-outbox-sub", "To " + who + (photos ? ", " + photos : "") + ". " + (m.note || (m.sending ? "" : "Sent as soon as the tablet is online.")));
+  } else {
+    setText("ex-outbox-text", "Email not sent");
+    setText("ex-outbox-sub", "To " + who + ". " + (m.first_error || ""));
+  }
+  show("ex-outbox-retry", !m.sending);
+  setText("ex-outbox-retry", failed && !busy ? "Try again" : "Send now");
+}
+$("ex-outbox-retry").addEventListener("click", () => post("/api/mail/retry"));
+$("ex-outbox-cancel").addEventListener("click", async () => {
+  const m = S.mail || {};
+  if (!m.first_id) return;
+  if (!await ask("Cancel this email", "The email to " + (m.first_to || []).join(", ") + " is not sent. The photos stay in Exports.", "Cancel email")) return;
+  post("/api/mail/cancel", { id: m.first_id });
+});
 
 setInterval(poll, 700);
 poll();

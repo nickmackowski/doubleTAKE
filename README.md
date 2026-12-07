@@ -57,6 +57,10 @@ strict in practice:
   verified and failed files.
 - **Shows the camera by name**, with its brand: Nikon D850, Canon EOS-1D Mark II,
   Sony α7R V (Sony's model codes are translated to the names on the camera).
+- **RAW pictures from most cameras**: the photo viewer and email use the preview each
+  camera puts inside its RAW files, for Nikon (NEF, NRW), Canon (CR2, CR3), Sony (ARW),
+  Fujifilm (RAF), Olympus/OM System (ORF), Panasonic (RW2), Pentax (PEF), Hasselblad (3FR)
+  and DNG. See [Supported cameras](docs/USER-GUIDE.md#supported-cameras) in the user guide.
 - **Never writes to the camera.** Its cards and its settings, clock included, are left
   exactly as they are: DoubleTake reads the photos and the battery level, nothing else.
 - **Updates in Maintenance mode**: every 30, 60 or 90 days (or off), or sooner for a security fix, a
@@ -140,6 +144,9 @@ strict in practice:
   other opens a download page with the photos. The page is only on the hotspot, needs a
   fresh random code, is read-only, and stops by itself after 30 minutes.
 - **Copy to USB**: copies the exports to a stick, each one read back and checked, then ejects it.
+- **Email photos** from the field: pick photos, pick people from your contacts (the most
+  used first), and send them as a clean HTML email with the pictures inline, optionally
+  with your logo and a watermark. Works with any mail account that offers an app password.
 - Exports are also in the NAS share, for the computer back home.
 
 | | |
@@ -156,6 +163,10 @@ strict in practice:
   as airport or hotel Wi-Fi, the firewall keeps it closed — even when the app is not
   running. The screens warn you, with a one-tap fix, when the share is on but the network
   you are on is not trusted.
+- **Saved Wi-Fi networks** are trusted for one visit, kept for 7 days, kept for good, or
+  forgotten, each explained on screen, so old hotel networks clean themselves up.
+- **Its own icon on a Mac**: the share shows the DoubleTake icon on the desktop when it
+  is connected.
 - **NAS tile** on the home screen: which computers are connected, the file being read and
   how fast.
 

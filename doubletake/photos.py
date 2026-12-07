@@ -14,11 +14,17 @@ import struct
 import threading
 from pathlib import Path
 
-from .checks import _longs, _read_ifd, find_embedded_jpeg, find_rgb_preview
+from .checks import _longs, _read_ifd, cr3_parts, find_embedded_jpeg, find_rgb_preview, raf_jpeg
 
 SIZES = {"thumb": 360, "screen": 2048}
 _ROTATE = {3: 180, 6: 270, 8: 90}  # EXIF orientation -> degrees to turn, counter-clockwise
-_RAW = {".nef", ".nrw", ".dng", ".tif", ".tiff"}
+# TIFF-based RAW files, with the camera's own JPEG preview inside: Nikon, DNG, and Sony ARW
+# (an a7R V keeps a full-size 9504 x 6336 preview; added 1.1.3c).
+_RAW = {".nef", ".nrw", ".dng", ".arw", ".cr2", ".orf", ".rw2", ".rwl", ".pef", ".3fr", ".tif", ".tiff"}
+# Canon CR3 is not TIFF but a media file: its full-size JPEG is found by checks.cr3_parts.
+_CR3 = ".cr3"
+# Fujifilm RAF: a header of its own pointing at the JPEG (checks.raf_jpeg).
+_RAF = ".raf"
 _JPEG = {".jpg", ".jpeg"}
 
 # The m5 has two cores. Two pictures at a time keeps the screens responsive.
@@ -74,12 +80,61 @@ def _short(entry, bo):
 
 def read_details(path) -> dict:
     """Exposure details and orientation from a RAW file's own records."""
-    out: dict = {}
+    if Path(path).suffix.lower() == _CR3:
+        return _cr3_details(path)
+    if Path(path).suffix.lower() == _RAF:
+        return _raf_details(path)
     try:
         fsize = os.path.getsize(path)
         with open(path, "rb") as fh:
+            return _details(fh, fsize)
+    except OSError:
+        return {}
+
+
+def _raf_details(path) -> dict:
+    """A RAF's records are in its JPEG's EXIF (a TIFF after "Exif\\0\\0" in the APP1 block)."""
+    where = raf_jpeg(path)
+    if not where:
+        return {}
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(where[0])
+            head = fh.read(min(where[1], 131072))
+    except OSError:
+        return {}
+    at = head.find(b"Exif\x00\x00")
+    if at < 0:
+        return {}
+    tiff = head[at + 6:]
+    return _details(io.BytesIO(tiff), len(tiff))
+
+
+def _cr3_details(path) -> dict:
+    """A CR3 keeps its records as small TIFFs of their own: CMT1 the camera (orientation,
+    model), CMT2 the exposure."""
+    parts = cr3_parts(path)
+    if "cmt1" not in parts:
+        return {}
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(parts["cmt1"][0])
+            one = fh.read(parts["cmt1"][1])
+            two = b""
+            if "cmt2" in parts:
+                fh.seek(parts["cmt2"][0])
+                two = fh.read(parts["cmt2"][1])
+    except OSError:
+        return {}
+    return _details(io.BytesIO(one), len(one), (io.BytesIO(two), len(two)) if two else None)
+
+
+def _details(fh, fsize: int, exif_file=None) -> dict:
+    out: dict = {}
+    try:
+        if True:
             head = fh.read(8)
-            bo = "<" if head[:4] == b"II*\x00" else ">" if head[:4] == b"MM\x00*" else None
+            bo = "<" if head[:4] in (b"II*\x00", b"IIRO", b"IIRS", b"IIU\x00") else ">" if head[:4] in (b"MM\x00*", b"MMOR") else None
             if bo is None:
                 return out
             tags, _ = _read_ifd(fh, bo, struct.unpack(bo + "I", head[4:8])[0], fsize)
@@ -87,12 +142,24 @@ def read_details(path) -> dict:
                 out["orientation"] = _short(tags[0x0112], bo) or 1
             if 0x0110 in tags:
                 out["model"] = _ascii(fh, bo, tags[0x0110], fsize)
-            if 0x8769 not in tags:
-                return out
-            exif_at = _longs(fh, bo, tags[0x8769], fsize)
-            if not exif_at:
-                return out
-            exif, _ = _read_ifd(fh, bo, exif_at[0], fsize)
+            if 0x0017 in tags and head[:4] == b"IIU\x00":  # Panasonic keeps its ISO here
+                iso = _short(tags[0x0017], bo)
+                if iso:
+                    out["iso"] = f"ISO {iso}"
+            if exif_file is not None:  # CR3: the exposure records are a TIFF of their own
+                fh, fsize = exif_file
+                head = fh.read(8)
+                bo = "<" if head[:4] == b"II*\x00" else ">" if head[:4] == b"MM\x00*" else None
+                if bo is None:
+                    return out
+                exif, _ = _read_ifd(fh, bo, struct.unpack(bo + "I", head[4:8])[0], fsize)
+            else:
+                if 0x8769 not in tags:
+                    return out
+                exif_at = _longs(fh, bo, tags[0x8769], fsize)
+                if not exif_at:
+                    return out
+                exif, _ = _read_ifd(fh, bo, exif_at[0], fsize)
             shutter = _rational(fh, bo, exif[0x829A], fsize) if 0x829A in exif else None
             if shutter:
                 num, den = shutter
@@ -106,12 +173,14 @@ def read_details(path) -> dict:
                 if iso:
                     out["iso"] = f"ISO {iso}"
             focal = _rational(fh, bo, exif[0x920A], fsize) if 0x920A in exif else None
-            if focal:
+            if focal and focal[0] > 0:  # a manual lens on a digital back reports 0
                 out["focal"] = f"{round(focal[0] / focal[1])} mm"
             if 0x9003 in exif:
                 out["taken"] = _ascii(fh, bo, exif[0x9003], fsize)
             if 0xA434 in exif:
-                out["lens"] = _ascii(fh, bo, exif[0xA434], fsize)
+                lens = _ascii(fh, bo, exif[0xA434], fsize)
+                if lens and lens.lower() not in ("unknown", "----"):  # a manual lens on a back
+                    out["lens"] = lens
     except (OSError, struct.error, KeyError, ZeroDivisionError):
         pass
     return out
@@ -124,6 +193,17 @@ def preview_jpeg(path) -> bytes | None:
     try:
         if ext in _JPEG:
             return path.read_bytes()
+        if ext in (_CR3, _RAF):
+            if ext == _RAF:
+                where = raf_jpeg(path)
+            else:
+                parts = cr3_parts(path)
+                where = parts.get("jpeg") or parts.get("prvw")
+            if where:
+                with open(path, "rb") as fh:
+                    fh.seek(where[0])
+                    return fh.read(where[1])
+            return None
         if ext in _RAW:
             where = find_embedded_jpeg(path)
             if where:
@@ -175,7 +255,9 @@ def _open(path, long_side: int | None = None):
         return None, 1
     img = Image.open(io.BytesIO(data))
     orientation = 1
-    if Path(path).suffix.lower() in _RAW:
+    if Path(path).suffix.lower() in _RAW or Path(path).suffix.lower() == _CR3:
+        orientation = read_details(path).get("orientation", 1)
+    elif Path(path).suffix.lower() == _RAF:
         orientation = read_details(path).get("orientation", 1)
     else:
         try:
@@ -212,6 +294,21 @@ def picture(path, size: str, cache_dir, turn: int = 0) -> Path | None:
     with _working:
         if target.is_file():
             return target
+        base = cache / _cache_name(size, 0)
+        if turn and base.is_file():
+            # Turned with Rotate: turn the picture already kept, far quicker than reading the
+            # photo again (a big Insta360 JPEG on the FZ-M1's small processor took seconds).
+            try:
+                from PIL import Image
+
+                with Image.open(base) as kept:
+                    img = kept.convert("RGB").rotate(360 - int(turn) % 360, expand=True)
+                tmp = target.with_name(f".{target.name}.{threading.get_ident()}.tmp")
+                img.save(tmp, "JPEG", quality=82 if size == "thumb" else 88)
+                os.replace(tmp, target)
+                return target
+            except Exception:
+                pass  # made from the photo itself, below
         try:
             img, orientation = _open(path, long_side)
             if img is None:

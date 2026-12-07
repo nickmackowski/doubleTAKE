@@ -161,7 +161,10 @@ What happens by itself:
   drive, is switched off or paused, or the tablet's drive is under 20 GB; red when a copy is
   full or Copy 2 has stopped, with a word or two beside the label saying which. With no
   Copy 2 it reads "on the tablet only". A tap opens the tablet's status, with each copy's
-  own numbers.
+  own numbers. **Detailed** (Settings › Display and theme › Bottom bar) shows the two copies
+  side by side instead, each with its own free space or what is wrong with it; **Simple**
+  is the one number. The grey cloud at the right end stands for the cloud copy coming in
+  DoubleTake 2.0; the version is in Settings › Device › About and in the tablet's status.
 
 Full screen runs a separate Firefox of its own, which Exit closes. It does
 not touch your normal Firefox. If the screens are closed by accident, run
@@ -169,7 +172,10 @@ not touch your normal Firefox. If the screens are closed by accident, run
 
 **Typing:** tapping a box that takes text, such as a Wi-Fi password, opens the app's own
 keyboard at the bottom of the screen. A keyboard plugged into the tablet types into it
-too, and Enter finishes.
+too, and Enter finishes. **Shift** (⇧) works as on a phone: one tap gives one capital, then
+the keys go back to small letters; a quick second tap locks capitals on (the key lit) until
+it is tapped again. Boxes for a name start each word with a capital by themselves. **@** and **.** sit either side of Space (simple names, such as a folder's, have **-** and **_** there, the only symbols they allow). A
+password box has an eye (**Show** / **Hide**) at its right end.
 
 The screens are served to this tablet only (127.0.0.1). Nothing is reachable from the
 network. Reloading or closing the browser does not stop a backup: the engine keeps
@@ -242,18 +248,23 @@ Safe to Format counts Copy 1 and Copy 2 only.
 - Tap a photo in the grid to open it. It is shown whole, in a mat: a frame of the same
   width on all four sides, on the screen's own colour. Swipe, the arrow buttons or the keyboard's arrow
   keys move between photos. The strip on the right shows the nearby frames.
-- **Rotate** (↻, in the top bar next to Back, in the viewer and the editor) turns the photo
-  90° clockwise a tap; four taps and it is back. For cameras that do not record which way up
+- **Rotate** (↺, in the top bar next to Back, in the viewer and the editor) turns the photo
+  90° counter-clockwise a tap (a portrait shot with the grip up stands up in one tap); four taps and it is back. For cameras that do not record which way up
   they were held, such as the Insta360; photos from most cameras (Nikon, Canon, Sony and
   phones) already come in the right way up. Only DoubleTake's pictures turn (the thumbnails, the viewer, the editor, exported
   JPEGs and so what goes to a phone); the photo file itself is never changed, so both
   copies keep matching their checksums, and the photo app on your computer shows it as the
   camera recorded it.
   A crop already made turns with the photo. Reset in the editor leaves the turn as it is.
+  The photo on screen turns the moment you tap; the sharper picture follows a moment later.
+- **Email** (✉, next to Rotate) sends this photo by email, with your edits, its turn and the
+  watermark. It is made on the spot and nothing is added to Exports. See Email, below.
 - **50%, 75% and 100%** zoom in to check focus. Double-tap a spot on the photo to look
   there at the level last chosen, drag to look around, and double-tap again (or Fit) to go
   back. The label shows the size of the picture being used: it is the JPEG preview the
-  camera stores inside each RAW file (NEF, most DNGs), not the RAW data. A DNG with no
+  camera stores inside each RAW file (Nikon NEF, Sony ARW, Canon CR2 and CR3, Olympus
+  ORF, Panasonic RW2, most DNGs), not the RAW data. Some cameras, mostly older ones, keep a
+  smaller preview than the full photo; exports from them are as big as that preview. A DNG with no
   preview inside, such as the Insta360 Ace Pro 2's, is drawn from its sensor data instead,
   at half the sensor's size: the camera's white balance and an automatic brightness, good
   for choosing and checking photos but not a finished conversion. Making its pictures
@@ -303,9 +314,9 @@ shows the first few old and new names before anything changes.
 
 ### Quick edits
 
-Tap **Edit** in the viewer. The editor works on the full-size JPEG the camera stores inside
-each NEF, so it is quick on the tablet and starts from what the camera's own JPEG looks
-like. The NEF is never changed, and real editing is still done from it, on your editing workstation.
+Tap **Edit** in the viewer. The editor works on the JPEG the camera stores inside each RAW
+file, so it is quick on the tablet and starts from what the camera's own JPEG looks
+like. The RAW file is never changed, and real editing is still done from it, on your editing workstation.
 
 - **Crop:** pick a shape (Free, Original, 3:2, 4:5, 1:1 or 16:9), then drag the box or its
   corners. An upright photo gets the upright version of the shape. **Done cropping** shows
@@ -357,6 +368,7 @@ Getting them off the tablet:
   <name>"), your website, a logo, and up to four link buttons. **Preview the phone page**
   shows it as a phone will. The logo is kept on this tablet only: tap Choose and pick a PNG
   or JPEG; a PNG with a see-through background looks best on the dark page.
+- **Email N:** emails the ticked exports (or all of them with none ticked). See Email, below.
 - **Copy to USB:** plug in a stick, choose it, and tap Copy. The exports go to a folder
   called `DoubleTake Exports` on it, each one read back and compared. Nothing else on
   the stick is touched. **Eject** before pulling it out.
@@ -364,6 +376,42 @@ Getting them off the tablet:
 - Thumbnails are made the first time a shoot is opened and kept, so the second time is
   quick. They live in `~/Documents/DoubleTake/previews/` and are removed when a
   shoot is cleared.
+
+### Email
+
+DoubleTake can email photos from your own address, a Gmail or Google Workspace account.
+
+- **Set it up once,** in Settings › Email: your address and a Google **app password** (made
+  at myaccount.google.com › Security › 2-Step Verification › App passwords; 2-Step
+  Verification has to be on). Your normal Google password does not work here. The app
+  password shows as you type it (the eye hides it), and the letters are counted: Google's
+  have 16, so a letter missed or typed twice shows before it is saved. **Send me a test**
+  emails you. If the account refuses the sign-in, the message says so, with Google's own
+  reason; "Is the tablet online?" means only that Google could not be reached. The app
+  password is kept on the tablet only (readable by DoubleTake alone) and never shown on the
+  screens again.
+- **Message:** the words of the email. Left empty, it is the standard "Hi, here are 3
+  photos from <your name>." Write your own with **Change** (the **↵ Line** key starts a new
+  line); your website and links from Settings › Send to phone still follow it.
+- **Contacts** has a page of its own (the **Contacts ›** line): A to Z with a letter over
+  each group, **Search**, **+ Add a contact**, and **Edit** on each one (its name, its
+  address, and **Delete**). **Recent addresses ›** lists the last ten typed in that are not
+  in Contacts, each with **Save to contacts** and **Forget**, and **Clear all**.
+- **Sending:** from the viewer (✉, one photo) or Exports (**Email N**). The box shows your
+  six **most used** contacts (all of them when there are six or fewer) and the recent
+  addresses: tap to pick. **+ Find or type** (or a tap on the To line) opens the keyboard:
+  type part of a name and the matching contacts show above the keys, one tap adds them; or
+  type a whole new address (the keyboard offers @gmail.com and the like) and Done. Choose
+  2048 or 1080 px, and tap Send. After sending to a typed address it offers **Save to
+  Contacts?**
+- **What arrives:** "Photos from <your name>", laid out like the phone page: your logo, name,
+  website and link buttons from Settings › Send to phone; your message (or the standard
+  one); the photos in two columns, with the watermark if it is on (each can be opened full
+  size and saved); the buttons again; and the DoubleTake mark. A big batch goes as several
+  emails of up to about 17 MB each, "(1 of 2)" and so on.
+- **Offline:** emails wait in the outbox and go by themselves once the tablet is on a
+  network with the internet. A bar on the Exports screen shows what is waiting, with
+  **Send now** and **Cancel**.
 
 ### Settings
 
@@ -375,11 +423,13 @@ Getting them off the tablet:
   With the boot screen on, the boot menu is hidden; tap F8 (Fn+F8) or Esc while the tablet
   starts to see it. Classic comes in Daylight, Slate,
   Night and Night Red; Cockpit in Cockpit Dark, Cockpit Light and Cockpit Red. The look changes only how the screens are
-  drawn, never what they do.
+  drawn, never what they do. **Bottom bar:** Simple (one number for room) or Detailed (each
+  copy on its own).
 - **Folders and naming:** how shoot folders are named, and photo names.
 - **Second copy:** on or off, where it goes (the microSD card, or a USB drive), and
   use or set aside the card or drive that is in. See below.
 - **Network:** Wi-Fi and the hotspot. See below.
+- **Email:** your account, Contacts and recent addresses. See Email, above.
 - **Bluetooth:** keyboards, mice and the like. See below.
 - **NAS:** the shared photos folder and SFTP. See below.
 - **Backup rules:** what to copy (RAW only, RAW + JPEG, or everything with videos), what
@@ -409,7 +459,7 @@ Settings, Network:
   straight into the laptop, through USB network adapters on either end if needed. A cable
   first looks for a network as usual; when nothing answers for about 20 seconds, the
   tablet links to the laptop directly. The top bar shows **Linking…** with a laptop icon
-  while it waits, then **FSDC**, lit up in the accent colour, the way two computers
+  while it waits, then **FSDC**, lit up in green (red in the red looks, to keep your night vision), the way two computers
   do with no router: each gives itself an address starting 169.254. On the laptop, open
   `smb://<tablet>.local` (Finder: Go, Connect to Server). The share is open on the direct
   cable when **Network cable** is trusted in the NAS settings. Plugged into a router or the
@@ -442,8 +492,8 @@ used; a USB drive is ignored while microSD card is chosen, and the other way rou
 2. When changing it, type the current one first.
 3. Type the new one, then type it again. It needs at least 10 characters; common
    passwords are refused. A few words with spaces, such as `ramp at dawn 27`, is easy to
-   type on the screen keyboard and hard to guess. **Show** on the keyboard shows what you
-   typed.
+   type on the screen keyboard and hard to guess. The eye (**Show**) at the right of the
+   box shows what you typed.
 
 To stop using one, tap **No password**, read the warning, and type the current password.
 
@@ -551,6 +601,29 @@ Copy 2. It is read once, straight from the camera, to make the RAW's thumbnail a
 picture (the camera's own colours), and is not kept: it never lands in the shoot folder, on
 Copy 2 or on the NAS. A JPEG with no RAW beside it still counts as left on the camera.
 
+### Supported cameras
+
+Every camera's files are backed up: copied to both copies and verified, whatever the brand,
+so Safe to Format means the same for all of them. What differs is the pictures (thumbnails,
+the viewer, edits, exports, Send to phone, email). For RAW files they come from the JPEG
+preview each camera stores inside its files, and DoubleTake reads these:
+
+| Brand | RAW files | Pictures from |
+| --- | --- | --- |
+| Nikon | NEF, NRW | the camera's preview, full size on recent bodies |
+| Sony | ARW | the preview, full size on recent bodies |
+| Canon | CR3, CR2 | the preview, full size on recent bodies, smaller on early ones |
+| Fujifilm | RAF | the preview (often smaller than the photo) |
+| Olympus / OM System | ORF | the preview (3200 px on an E-M10 Mark III) |
+| Panasonic, Leica (RWL) | RW2, RWL | the preview (1920 px on a GF5) |
+| Pentax | PEF, DNG | the preview, full size on recent bodies |
+| Hasselblad | 3FR | the preview (3888 px on a CFV 100C); early digital backs keep only a small thumbnail |
+| Leica, Ricoh, DJI, phones, Insta360 | DNG | the preview, or the sensor data when there is none |
+
+JPEG photos are used as they are. HEIF photos (HIF, HEIC) are backed up but have no pictures yet. A camera's preview sets the largest export from
+it. Files from a camera not listed here are still backed up and verified; they just have no
+pictures.
+
 ### Cameras that plug in as a drive, and cards in a reader
 
 The **Insta360 Ace Pro 2**, in its U-Disk mode, shows up as a drive rather than as a camera.
@@ -580,7 +653,13 @@ Each is an upright icon filled to its level, with no numbers:
 | 5% or below | red, flashing (a steady red outline when the system is set to reduce motion) |
 
 Tap either group for Settings, Device, Batteries, which gives each battery's exact level,
-what it is doing, and its health: how much it holds compared with when it was new.
+what it is doing, its serial number (or, when the separate Battery Drain tool has given
+the pack an ID, that ID and its note), and its health: "Reports 94% of new · Excellent ·
+212 cycles". The word: **Excellent** 90% and up, **Good** 80–89%, **Fair** 60–79%,
+**Replace** below 60%. The percentage is the battery's own estimate; it can read low until
+the battery has been run right down and charged to full once. Batteries that do not count
+their cycles leave the cycles out. When a battery does not report its power use, the time
+left is worked out from how fast its charge is falling.
 
 **Swap** appears next to the camera's battery at 5% or below, and next to the tablet's when
 one of its batteries is at 10% or below while another still has charge. On a tablet with
@@ -618,10 +697,26 @@ at home, or plug a cable straight in (FSDC), open the share, import.
   the same place, then connect to `sftp://<username>@<address>:2222`. Also read-only,
   and it shows only the photos.
 - **Allowed on:** the share can be seen only on the cable, the tablet's hotspot, and the
-  Wi-Fi networks switched on in the list. Anywhere else the firewall keeps it closed,
-  even when the app is not running. Only password-protected networks can be trusted,
-  because an open network can be imitated by anyone. Switch the cable off if you plug
-  into a hotel or office port.
+  Wi-Fi networks trusted in the list. Anywhere else the firewall keeps it closed, even
+  when the app is not running. Only password-protected networks can be trusted, because
+  an open network can be imitated by anyone. Switch the cable off if you plug into a
+  hotel or office port.
+- **Saved Wi-Fi networks** are listed with what each is set to; **Change** explains and
+  sets it:
+  - **Visiting:** the NAS stays closed; forgotten after 7 days without connecting (a
+    coffee shop, the airport). New networks start here.
+  - **Keep:** the NAS stays closed; kept until you forget it (a friend's Wi-Fi).
+  - **Trust for a week:** the NAS opens; forgotten, with its trust, after 7 days without
+    connecting (a hotel, a client's office).
+  - **Trust always:** the NAS opens; kept (home, your phone's hotspot).
+  - **Forget now** removes a network and its password at once.
+  The 7 days count from the last time the tablet was connected, so a week at one hotel
+  never runs out, and the network in use is never forgotten. A forgotten network is
+  joined again in Settings › Network, with its password.
+- **The icon on a Mac:** a Mac shows the share with DoubleTake's own icon. If one shows a
+  plain server icon instead (an older connection: eject it and connect again), make an alias of the share on the desktop (Option
+  and Command while dragging it), open Get Info on the alias and paste the icon onto the
+  small icon at its top left.
 - **The NAS tile** on the home screen shows whether it is on, which computers are
   connected, the file being read now and how fast.
 
@@ -858,6 +953,7 @@ Settings live in `~/.config/doubletake/config.json`:
 | `nas_cable` | `true` | The NAS may be seen on a network cable |
 | `nas_hotspot` | `true` | The NAS may be seen on the tablet's hotspot |
 | `nas_trusted` | none | Wi-Fi networks, by name, where the NAS may be seen |
+| `nas_kept` | none | Wi-Fi networks, by name, kept for good (Keep, Trust always); the others are forgotten after 7 days unused |
 
 ## Undo
 

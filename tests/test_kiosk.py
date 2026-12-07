@@ -181,3 +181,23 @@ class ScreensWatchdogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KioskFirefoxTests(unittest.TestCase):
+    """1.1.3c: the screens' Firefox hides its toolbars from the first frame, so no address bar
+    flashes before full screen."""
+
+    def test_toolbars_hidden_in_the_screens_profile(self):
+        import tempfile
+        home = tempfile.mkdtemp(prefix="doubletake-ff-")
+        self.addCleanup(__import__("shutil").rmtree, home, True)
+        with mock.patch.dict(os.environ, {"HOME": home}), \
+                mock.patch.object(server.shutil, "which", lambda name: "/usr/bin/firefox"), \
+                mock.patch.object(server.subprocess, "Popen") as popen:
+            server.open_screens("http://127.0.0.1:8765/", True)
+        profile = Path(home) / ".local/share/doubletake/firefox-profile"
+        css = (profile / "chrome" / "userChrome.css").read_text()
+        self.assertIn("#nav-bar", css)
+        self.assertIn("visibility: collapse", css)
+        self.assertIn('"toolkit.legacyUserProfileCustomizations.stylesheets", true', (profile / "user.js").read_text())
+        self.assertIn("--kiosk", popen.call_args[0][0])

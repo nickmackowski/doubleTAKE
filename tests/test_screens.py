@@ -25,6 +25,7 @@ from doubletake import cards, power, station as station_module  # noqa: E402
 from doubletake.server import make_handler  # noqa: E402
 from doubletake.sources.folder import FolderSource  # noqa: E402
 from doubletake.station import Station  # noqa: E402
+from doubletake import photos as photos_module  # noqa: E402
 from doubletake.util import STOPPED  # noqa: E402
 
 
@@ -87,6 +88,29 @@ class StationTests(StationBase):
         self.station.dismiss()
         self.assertIsNone(self.station.state()["backup"])
 
+    def test_pictures_are_made_ahead_after_a_backup(self):
+        """1.1.3c: a shoot's thumbnails and screen pictures are made in the background after
+        its backup, so it opens as quickly the first time as the second."""
+        if not photos_module.have_pillow():
+            self.skipTest("Pillow is not installed")
+        from fakes import jpeg_bytes
+        for i, nef in enumerate(sorted(self.card.rglob("*.NEF"))):  # JPEGs: photos with pictures in them
+            nef.with_suffix(".JPG").write_bytes(jpeg_bytes(seed=i))
+            nef.unlink()
+        self.station.start()
+        self.wait(lambda s: s["camera"]["state"] == "ready", "the camera to be read")
+        self.station.start_backup("warm")
+        self.wait(lambda s: s["backup"] and not s["backup"]["running"], "the backup to finish")
+        previews = self.station.data_dir / "previews"
+        end = time.time() + 20
+        while time.time() < end:
+            screens = list(previews.glob("*/screen.jpg"))
+            if len(screens) >= 6:
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(list(previews.glob("*/thumb.jpg"))), 6)
+        self.assertEqual(len(list(previews.glob("*/screen.jpg"))), 6)
+
     def test_half_time_asks_where_and_adds_to_the_first_half(self):
         self.station.start()
         self.wait(lambda s: s["camera"]["state"] == "ready", "the camera to be read")
@@ -137,9 +161,9 @@ class StationTests(StationBase):
         before = path.read_bytes()
         self.station.edit_save(first["id"], {"crop": [0.1, 0.2, 0.5, 0.6]})
         reply = self.station.turn_photo(first["id"])
-        self.assertEqual(reply["turn"], 90)
-        self.assertEqual(reply["params"]["crop"], [0.4, 0.1, 0.8, 0.5])
-        self.assertEqual(self.station.shoot_photos(shoot["id"])["files"][0]["turn"], 90)
+        self.assertEqual(reply["turn"], 270)  # one tap: 90 degrees counter-clockwise
+        self.assertEqual(reply["params"]["crop"], [0.2, 0.5, 0.6, 0.9])
+        self.assertEqual(self.station.shoot_photos(shoot["id"])["files"][0]["turn"], 270)
         self.assertEqual(path.read_bytes(), before)  # the checksums on both copies still match
         self.assertIn("error", self.station.turn_photo(999999))
 

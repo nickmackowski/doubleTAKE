@@ -36,6 +36,29 @@ class TabletBatteryTests(unittest.TestCase):
         self.assertEqual([(x["label"], x["level"]) for x in got["packs"]], [("Battery 1", 100), ("Battery 2", 10)])
         self.assertEqual(got["swap"], "")  # on the charger: nothing to swap
 
+    def test_the_7212s_packs_report_no_watts_or_cycles(self):
+        """Nick, 2026-11-29: the 7212's packs report charge (µAh), power 0 W and 0 cycles. The
+        time left is worked out from how fast the charge moves; no '0 cycles'; each pack's serial."""
+        from unittest import mock
+
+        self.supply("BAT0", type="Battery", status="Discharging", present=1, capacity=100, charge_now=4230000,
+                    charge_full=4230000, charge_full_design=4500000, current_now=0, cycle_count=0, serial_number=88)
+        self.supply("BAT1", type="Battery", status="Discharging", present=1, capacity=38, charge_now=1250000,
+                    charge_full=3285000, charge_full_design=4500000, current_now=0, cycle_count=0, serial_number=805)
+        self.supply("AC", type="Mains", online=0)
+        station._BATTERY_SEEN.clear()
+        clock = [1000.0]
+        with mock.patch.object(station.time, "monotonic", lambda: clock[0]):
+            got = station._tablet_battery(str(self.root))
+            self.assertIsNone(got["minutes"])  # nothing to go by yet
+            self.assertEqual([(p["serial"], p["health"], p["cycles"]) for p in got["packs"]], [("88", 94, None), ("805", 73, None)])
+            clock[0] += 600  # ten minutes on, a tenth of an amp-hour... 0.25 Ah gone
+            (self.root / "BAT1" / "charge_now").write_text("1000000\n")
+            got = station._tablet_battery(str(self.root))
+        # 0.25 Ah in 10 min = 1.5 A; 5.23 Ah left -> about 209 minutes
+        self.assertEqual(got["minutes"], round(5230000 / 1500000 * 60))
+        station._BATTERY_SEEN.clear()
+
     def test_says_which_one_to_swap(self):
         self.supply("BAT0", type="Battery", status="Discharging", present=1, capacity=80,
                     energy_now=16000000, energy_full=20000000, energy_full_design=25000000)
@@ -117,3 +140,58 @@ class StayAwakeTests(unittest.TestCase):
         keeper.hold(False)
         self.assertFalse(made[0].alive)
         self.assertFalse(keeper.holding)
+
+
+class BatteryIdTests(unittest.TestCase):
+    """1.1.3c: a pack's ID and note from Battery Drain's file, read only; the serial without it."""
+
+    def setUp(self):
+        import json, tempfile, shutil
+        self.root = Path(tempfile.mkdtemp(prefix="doubletake-ids-"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.ids = self.root / "battery-ids.json"
+        self.product = self.root / "product_name"
+        self.product.write_text("Latitude 7212 Rugged Extreme Tablet\n")
+        self.ids.write_text(json.dumps({
+            "format": "battery-drain battery IDs, version 1",
+            "packs": [
+                {"id": "CKT9AE", "note": "85E0", "manufacturer": "SMP", "model_name": "DELL 2JT7D713", "serial_number": "88"},
+                {"id": "J37KXA", "note": "", "manufacturer": "SMP", "model_name": "DELL 2JT7D713", "serial_number": "88"},
+                {"id": "MPR4TW", "note": "Dell OEM", "manufacturer": "SMP", "model_name": "DELL 2JT7D713", "serial_number": "805"}],
+            "bays": [{"machine": "Latitude 7212 Rugged Extreme Tablet", "battery": "BAT1", "id": "J37KXA",
+                      "since": "2026-12-03T18:02:51-0500"}]}))
+        station._ids_cache.update(key=None, data=None)
+
+    def tag(self, bat, serial):
+        return station.battery_tag(bat, "SMP", "DELL 2JT7D713", serial, self.ids, self.product)
+
+    def test_one_pack_with_that_serial(self):
+        self.assertEqual(self.tag("BAT0", "805"), ("MPR4TW", "Dell OEM"))
+
+    def test_twins_told_apart_by_the_bay_answer(self):
+        self.assertEqual(self.tag("BAT1", "88"), ("J37KXA", ""))
+        self.assertEqual(self.tag("BAT0", "88"), ("CKT9AE or J37KXA?", ""))  # no answer for this bay
+
+    def test_not_registered_or_no_file(self):
+        self.assertEqual(self.tag("BAT0", "1234"), ("", ""))
+        self.ids.unlink()
+        self.assertEqual(self.tag("BAT0", "805"), ("", ""))
+        self.ids.write_text('{"format": "something else", "packs": []}')
+        self.assertEqual(self.tag("BAT0", "805"), ("", ""))
+        self.ids.write_text("half a fi")
+        self.assertEqual(self.tag("BAT0", "805"), ("", ""))
+
+
+class SettleTwinsTests(unittest.TestCase):
+    def test_the_other_twin_by_elimination(self):
+        packs = [{"tag": "CKT9AE or J37KXA?", "note": "", "choices": [("CKT9AE", "85E0"), ("J37KXA", "Dell OEM")]},
+                 {"tag": "J37KXA", "note": "Dell OEM", "choices": []}]
+        station.settle_twins(packs)
+        self.assertEqual([(p["tag"], p["note"]) for p in packs], [("CKT9AE", "85E0"), ("J37KXA", "Dell OEM")])
+        self.assertTrue(all("choices" not in p for p in packs))
+
+    def test_one_twin_alone_stays_a_question(self):
+        packs = [{"tag": "CKT9AE or J37KXA?", "note": "", "choices": [("CKT9AE", ""), ("J37KXA", "")]},
+                 {"tag": "MPR4TW", "note": "", "choices": []}]
+        station.settle_twins(packs)
+        self.assertEqual(packs[0]["tag"], "CKT9AE or J37KXA?")

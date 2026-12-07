@@ -1082,7 +1082,7 @@ FADE_LINE = re.compile(r"^shutdown_fade = [0-9]+;.*$", re.M)
 EDITION_LINE = re.compile(r'^edition = "[a-z-]*";.*$', re.M)
 # Editions of the boot screen, switched on and off by hand (doubletake tron on|off): the
 # picture files' ending. Kept in the helper's state, so renames and upgrades leave it be.
-EDITIONS = {"tron": "-tron"}  # TWO REPLICAS OF NEGATIVES in place of FIELD STATION
+EDITIONS = {"tron": "-tron"}  # TRUSTED REPLICATION OF ORIGINAL NEGATIVES in place of FIELD STATION
 
 
 SPLASH_TEMPLATE = f"{SPLASH_DIR}/{SPLASH_NAME}-template.script"
@@ -1433,8 +1433,37 @@ def fs_password(sysm, action, stdin, env, now=None):
     raise Refused("unknown password job")
 
 
+# ----- start-up speed (1.1.3c) -------------------------------------------------------------
+#
+# NetworkManager-wait-online holds start-up until the network is fully up (3.7 s on the FZ-M1).
+# DoubleTake needs no network to start: the email outbox, the NAS and the phone page each wait
+# for it by themselves. Only the installer's first start (doubletake-firstboot) wants it, and that
+# has run before DoubleTake ever does. Put back on reset.
+
+WAIT_ONLINE = "NetworkManager-wait-online.service"
+
+
+def boot_speed(sysm):
+    state = sysm.state()
+    if os.path.exists(sysm.path("/var/lib/doubletake/firstboot")):
+        return {"ok": True, "skipped": "first start not done"}
+    code, out, _ = sysm.run(["systemctl", "is-enabled", WAIT_ONLINE], timeout=30)
+    if code == 0 and out.strip() == "enabled":
+        sysm.run(["systemctl", "disable", WAIT_ONLINE], timeout=60)
+        state["wait_online_off"] = True
+        sysm.save_state(state)
+        return {"ok": True, "changed": True}
+    return {"ok": True, "changed": False}
+
+
+def boot_speed_undo(sysm, state):
+    if state.pop("wait_online_off", False):
+        sysm.run(["systemctl", "enable", WAIT_ONLINE], timeout=60)
+
+
 def reset(sysm):
     state = sysm.state()
+    boot_speed_undo(sysm, state)
     for unit in ("smb.service", "nmb.service", "doubletake-sftp.service", "doubletake-nas-status.service"):
         sysm.run(["systemctl", "disable", "--now", unit])
     if state.get("user"):
@@ -2338,6 +2367,8 @@ def main(argv, sysm=None, env=None, stdin=None):
             result = adopt(sysm, args[1], env)
         elif job == "migrate-old-names" and not args:
             result = migrate_old_names(sysm)
+        elif job == "boot-speed" and not args:
+            result = boot_speed(sysm)
         elif job == "reset" and not args:
             result = reset(sysm)
         else:

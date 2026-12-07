@@ -561,7 +561,12 @@ def _finalize(f: SourceFile, part: Path, shoot_dir: Path, sha: str, target: str 
 
 
 def _preview_ok(path: Path, name: str):
-    if Path(name).suffix.lower() not in (".nef", ".nrw", ".dng"):
+    ext = Path(name).suffix.lower()
+    if ext == ".cr3":
+        return bool(checks.cr3_parts(path).get("jpeg") or checks.cr3_parts(path).get("prvw"))
+    if ext == ".raf":
+        return checks.raf_jpeg(path) is not None
+    if ext not in (".nef", ".nrw", ".dng", ".arw", ".cr2", ".orf", ".rw2", ".rwl", ".pef", ".3fr"):
         return None
     return checks.find_embedded_jpeg(path) is not None
 

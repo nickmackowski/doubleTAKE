@@ -493,8 +493,10 @@ def networks_step(dt: Engine) -> None:
         on = yes(f"Trust {ssid}?", ssid in trusted)
         if on != (ssid in trusted):
             changes["nas_trusted"] = trusted + [ssid] if on else [v for v in trusted if v != ssid]
+            kept = [v for v in prefs.get("nas_kept") or [] if v != ssid]
+            changes["nas_kept"] = kept + [ssid] if on else kept  # home: Trust always
     else:
-        say("To trust your home Wi-Fi, join it in Settings, Network, then switch it on in Settings, NAS.")
+        say("To trust your home Wi-Fi, join it in Settings, Network, then choose Trust always in Settings, NAS.")
     if changes and dt.trust(**changes):
         good("Saved.")
 
