@@ -146,7 +146,7 @@ strict in practice:
 - **Copy to USB**: copies the exports to a stick, each one read back and checked, then ejects it.
 - **Email photos** from the field: pick photos, pick people from your contacts (the most
   used first), and send them as a clean HTML email with the pictures inline, optionally
-  with your logo and a watermark. Works with any mail account that offers an app password.
+  with your logo and a watermark. Sends from your own Gmail or Google Workspace address, with an app password.
 - Exports are also in the NAS share, for the computer back home.
 
 | | |
